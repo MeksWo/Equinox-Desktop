@@ -116,11 +116,12 @@ fun DesktopHomeView(
         if (shouldAutoLoadMore) onLoadMore()
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
-    ) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.widthIn(max = 1560.dp).fillMaxSize(),
+            contentPadding = contentPadding,
+        ) {
         item(key = "home_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -195,7 +196,7 @@ fun DesktopHomeView(
                 } else {
                     val firstShelf = shelves.first()
                     val firstTitle = cleanDesktopHeading(firstShelf.title)
-                    val quickItems = firstShelf.items.take(6)
+                    val quickItems = firstShelf.items.take(8)
                     item(key = "quick_picks_grid") {
                         DesktopQuickPicksGrid(
                             title = firstTitle,
@@ -280,6 +281,7 @@ fun DesktopHomeView(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -300,9 +302,15 @@ private fun DesktopQuickPicksGrid(
             modifier = Modifier.padding(bottom = 14.dp),
         )
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            // Switch smoothly from 3 columns to 2 columns when side panel narrows the viewport
-            val columns = if (maxWidth >= 780.dp) 3 else 2
-            val rows = items.chunked(columns)
+            // Smooth 1 -> 2 -> 3 -> 4 column desktop reflow across compact, laptop, and 1080p/4K windows
+            val columns = when {
+                maxWidth >= 1260.dp -> 4
+                maxWidth >= 860.dp -> 3
+                maxWidth >= 500.dp -> 2
+                else -> 1
+            }
+            val visibleItems = items.take(if (columns == 4) 8 else if (columns == 1) 4 else 6)
+            val rows = visibleItems.chunked(columns)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 rows.forEach { rowItems ->
                     Row(

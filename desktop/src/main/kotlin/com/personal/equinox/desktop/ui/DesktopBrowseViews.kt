@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -238,8 +239,10 @@ private fun CollectionDetailContent(
     modifier: Modifier = Modifier,
 ) {
     val songs = (state as? UiState.Success)?.data?.songs.orEmpty()
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
-    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
+    val hasAlbumMeta = remember(songs) { songs.any { !it.albumName.isNullOrBlank() } }
+    BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val showAlbum = hasAlbumMeta && maxWidth >= 680.dp
+    LazyColumn(modifier = Modifier.widthIn(max = 1560.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             DetailHeader(
                 title = title,
@@ -269,13 +272,14 @@ private fun CollectionDetailContent(
                 if (songs.isEmpty()) {
                     item { MessageState("No tracks found in this collection.") }
                 } else {
-                    item { DesktopTrackTableHeader() }
+                    item { DesktopTrackTableHeader(showAlbum = showAlbum) }
                     itemsIndexed(songs, key = { i, s -> "${s.videoId}_$i" }) { index, song ->
                         DesktopTrackRow(
                             index = index + 1,
                             song = song,
                             isCurrent = currentSong?.videoId == song.videoId,
                             isPlaying = isPlaying,
+                            showAlbum = showAlbum,
                             onClick = { onPlaySongs(songs, index, title) },
                             onMore = { onSongMenu(song) },
                         )
@@ -299,8 +303,10 @@ private fun LocalPlaylistDetailContent(
     modifier: Modifier = Modifier,
 ) {
     val songs = remember(playlist.songs) { playlist.songs.map { it.toSong() } }
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
-    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
+    val hasAlbumMeta = remember(songs) { songs.any { !it.albumName.isNullOrBlank() } }
+    BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val showAlbum = hasAlbumMeta && maxWidth >= 680.dp
+    LazyColumn(modifier = Modifier.widthIn(max = 1560.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             DetailHeader(
                 title = playlist.title,
@@ -327,13 +333,14 @@ private fun LocalPlaylistDetailContent(
                 MessageState("No tracks yet. Right-click or use the menu on any track to add it here.")
             }
         } else {
-            item { DesktopTrackTableHeader() }
+            item { DesktopTrackTableHeader(showAlbum = showAlbum) }
             itemsIndexed(songs, key = { i, s -> "${s.videoId}_$i" }) { idx, song ->
                 DesktopTrackRow(
                     index = idx + 1,
                     song = song,
                     isCurrent = currentSong?.videoId == song.videoId,
                     isPlaying = isPlaying,
+                    showAlbum = showAlbum,
                     onClick = { onPlaySongs(songs, idx, playlist.title) },
                     onMore = { onSongMenu(song) },
                 )
@@ -361,8 +368,9 @@ private fun ArtistDetailContent(
     val page = (state as? UiState.Success)?.data
     val displayName = page?.name ?: fallbackName
     val sub = listOfNotNull(page?.monthlyListenerCount, page?.subscriberCountText).joinToString(" · ")
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
-    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val showAlbum = (page?.songs?.any { !it.albumName.isNullOrBlank() } == true) && maxWidth >= 680.dp
+    LazyColumn(modifier = Modifier.widthIn(max = 1560.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             DetailHeader(
                 title = displayName,
@@ -402,6 +410,7 @@ private fun ArtistDetailContent(
                             song = song,
                             isCurrent = currentSong?.videoId == song.videoId,
                             isPlaying = isPlaying,
+                            showAlbum = showAlbum,
                             onClick = { onPlaySongs(state.data.songs, idx, displayName) },
                             onMore = { onSongMenu(song) },
                         )
@@ -442,8 +451,8 @@ private fun MoodCategoryContent(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
-    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    LazyColumn(modifier = Modifier.widthIn(max = 1560.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
                 Text(cleanDesktopHeading(title), style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onBackground)
@@ -493,11 +502,13 @@ private fun DetailHeader(
     onShuffle: (() -> Unit)?,
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+    val artSize = if (maxWidth < 640.dp) 120.dp else 164.dp
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
-                    .size(164.dp)
+                    .size(artSize)
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
@@ -583,7 +594,8 @@ private fun DetailHeader(
             }
         }
         Spacer(Modifier.height(16.dp))
-        EclipseHorizonRule(modifier = Modifier.widthIn(max = 420.dp))
+        EclipseHorizonRule(modifier = Modifier.widthIn(max = 320.dp))
+    }
     }
 }
 
@@ -612,8 +624,10 @@ fun DesktopLocalMusicView(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
-    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
+    val hasAlbumMeta = remember(visibleSongs) { visibleSongs.any { !it.albumName.isNullOrBlank() } }
+    BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val showAlbum = hasAlbumMeta && maxWidth >= 680.dp
+    LazyColumn(modifier = Modifier.widthIn(max = 1560.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -730,13 +744,14 @@ fun DesktopLocalMusicView(
                 )
             }
         } else {
-            item { DesktopTrackTableHeader() }
+            item { DesktopTrackTableHeader(showAlbum = showAlbum) }
             itemsIndexed(visibleSongs, key = { _, s -> s.videoId }) { idx, song ->
                 DesktopTrackRow(
                     index = idx + 1,
                     song = song,
                     isCurrent = currentSong?.videoId == song.videoId,
                     isPlaying = isPlaying,
+                    showAlbum = showAlbum,
                     onClick = { onPlaySongs(visibleSongs, idx, "Local Music") },
                     onMore = { onSongMenu(song) },
                 )
@@ -756,24 +771,27 @@ fun DesktopHistoryView(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
-    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
+    val hasAlbumMeta = remember(history) { history.any { !it.albumName.isNullOrBlank() } }
+    BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val showAlbum = hasAlbumMeta && maxWidth >= 680.dp
+    LazyColumn(modifier = Modifier.widthIn(max = 1560.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             Text("Recently Played", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onBackground)
-            Spacer(Modifier.height(6.dp))
-            EclipseHorizonRule(modifier = Modifier.widthIn(max = 360.dp))
+            Spacer(Modifier.height(8.dp))
+            EclipseHorizonRule(modifier = Modifier.widthIn(max = 220.dp))
             Spacer(Modifier.height(14.dp))
         }
         if (history.isEmpty()) {
             item { MessageState("Tracks you listen to on Equinox Desktop will appear here.") }
         } else {
-            item { DesktopTrackTableHeader() }
+            item { DesktopTrackTableHeader(showAlbum = showAlbum) }
             itemsIndexed(history, key = { i, s -> "${s.videoId}_$i" }) { idx, song ->
                 DesktopTrackRow(
                     index = idx + 1,
                     song = song,
                     isCurrent = currentSong?.videoId == song.videoId,
                     isPlaying = isPlaying,
+                    showAlbum = showAlbum,
                     onClick = { onPlaySongs(history, idx, "Recently Played") },
                     onMore = { onSongMenu(song) },
                 )
@@ -784,7 +802,7 @@ fun DesktopHistoryView(
 }
 
 @Composable
-fun DesktopTrackTableHeader() {
+fun DesktopTrackTableHeader(showAlbum: Boolean = true) {
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
@@ -792,8 +810,10 @@ fun DesktopTrackTableHeader() {
         ) {
             Text("#", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.width(30.dp))
             Spacer(Modifier.width(62.dp))
-            Text("Title", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.58f))
-            Text("Album", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.42f))
+            Text("Title", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(if (showAlbum) 0.58f else 1f))
+            if (showAlbum) {
+                Text("Album", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.42f))
+            }
             Text("Time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.width(50.dp))
             Spacer(Modifier.width(34.dp))
         }
@@ -809,6 +829,7 @@ fun DesktopTrackRow(
     isPlaying: Boolean,
     onClick: () -> Unit,
     onMore: () -> Unit,
+    showAlbum: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -865,12 +886,13 @@ fun DesktopTrackRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(0.58f).padding(end = 12.dp)) {
+        Column(modifier = Modifier.weight(if (showAlbum) 0.58f else 1f).padding(end = 12.dp)) {
             Text(
                 text = song.title,
                 style = MaterialTheme.typography.titleSmall,
                 color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
@@ -878,17 +900,21 @@ fun DesktopTrackRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(
-            text = song.albumName.orEmpty(),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(0.42f).padding(end = 12.dp),
-        )
+        if (showAlbum) {
+            Text(
+                text = song.albumName.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(0.42f).padding(end = 12.dp),
+            )
+        }
         Text(
             text = song.durationText.orEmpty(),
             style = MaterialTheme.typography.bodySmall,

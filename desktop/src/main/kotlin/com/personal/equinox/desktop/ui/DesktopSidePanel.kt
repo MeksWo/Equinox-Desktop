@@ -87,18 +87,20 @@ fun DesktopSidePanel(
     onSeekMs: (Long) -> Unit,
     onSelectTab: (DesktopRightPanel) -> Unit,
     onClose: () -> Unit,
+    panelWidth: androidx.compose.ui.unit.Dp = 340.dp,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
-            .width(340.dp)
+            .width(panelWidth)
             .fillMaxHeight()
             .background(MaterialTheme.colorScheme.surface),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .height(58.dp)
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {

@@ -134,7 +134,7 @@ fun DesktopSettingsView(
         item {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 820.dp)
+                    .widthIn(max = 920.dp)
                     .fillMaxWidth(),
             ) {
                 Text(
@@ -142,8 +142,8 @@ fun DesktopSettingsView(
                     style = MaterialTheme.typography.displayLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
-                Spacer(Modifier.height(6.dp))
-                EclipseHorizonRule(modifier = Modifier.widthIn(max = 360.dp))
+                Spacer(Modifier.height(8.dp))
+                EclipseHorizonRule(modifier = Modifier.widthIn(max = 220.dp))
                 Spacer(Modifier.height(22.dp))
 
                 // --- APPEARANCE ---

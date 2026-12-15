@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,14 +64,12 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -144,10 +143,6 @@ import com.personal.equinox.ui.LocalPullToRefreshEnabled
 import com.personal.equinox.ui.icons.EquinoxIcons
 import com.personal.equinox.ui.player.RepeatModes
 import com.personal.equinox.ui.player.ThinSlider
-import com.personal.equinox.ui.screens.ExploreScreen
-import com.personal.equinox.ui.screens.LibraryLink
-import com.personal.equinox.ui.screens.LibraryScreen
-import com.personal.equinox.ui.screens.SearchScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
@@ -173,7 +168,6 @@ private data class NavEntry(
 
 private val searchHistoryJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EquinoxDesktopApp(
     controller: DesktopPlayerController,
@@ -379,7 +373,6 @@ fun EquinoxDesktopApp(
     val exploreListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
     val searchListState = rememberLazyListState()
-    val pullState = rememberPullToRefreshState()
 
     fun saveSearchHistory(next: List<SearchHistoryEntity>) {
         searchHistory = next
@@ -555,202 +548,172 @@ fun EquinoxDesktopApp(
         artworkUrl = effectiveSong?.thumbnailUrl,
     ) {
         CompositionLocalProvider(LocalPullToRefreshEnabled provides false) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background),
             ) {
+                val isCompact = maxWidth < 1080.dp
+                val isMedium = maxWidth < 1300.dp
+                val hasSidePanel = rightPanel != DesktopRightPanel.NONE
+                val overlaySidePanel = hasSidePanel && maxWidth < 1140.dp
+                val effectiveSidebarCollapsed = sidebarCollapsed || isCompact || (isMedium && hasSidePanel && !overlaySidePanel)
+                val sidePanelWidth = if (maxWidth >= 1380.dp) 340.dp else 304.dp
+                val pageHPad = when {
+                    maxWidth >= 1400.dp -> 34.dp
+                    maxWidth >= 1100.dp -> 26.dp
+                    else -> 18.dp
+                }
+
                 Column(modifier = Modifier.fillMaxSize()) {
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        DesktopNavRail(
-                            collapsed = sidebarCollapsed,
-                            activeTab = activeTab,
-                            hasDetail = activeDetail != null,
-                            signedIn = signedIn,
-                            accountName = account?.name,
-                            localTrackCount = localSongs.size,
-                            localPlaylists = localPlaylists,
-                            updateAvailable = updateState is DesktopUpdateState.Available,
-                            onToggleCollapse = { DesktopSettings.setSidebarCollapsed(!sidebarCollapsed) },
-                            onSelectTab = { tab -> navigateTo(NavEntry(tab)) },
-                            onOpenLocalPlaylist = { plId -> navigateTo(NavEntry(DesktopTab.LIBRARY, DetailTarget.LocalPlaylistTarget(plId))) },
-                            onNewPlaylist = { newPlaylistOpen = true },
-                            onOpenAndroidRepo = { DesktopUpdateChecker.openExternalUrl(DesktopBuildInfo.ANDROID_REPO_URL) },
-                        )
-
-                        VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-
-                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            DesktopTopBar(
-                                canGoBack = navCursor > 0,
-                                canGoForward = navCursor < navHistory.lastIndex,
-                                searchQuery = searchQuery,
-                                searchFocusRequester = searchFocusRequester,
-                                onBack = ::goBack,
-                                onForward = ::goForward,
-                                onSearchQueryChange = { q ->
-                                    searchQuery = q
-                                    if (q.isNotBlank() && (activeTab != DesktopTab.SEARCH || activeDetail != null)) {
-                                        navigateTo(NavEntry(DesktopTab.SEARCH))
-                                    }
-                                },
-                                onSearchSubmit = { runSearch() },
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            DesktopNavRail(
+                                collapsed = effectiveSidebarCollapsed,
+                                activeTab = activeTab,
+                                hasDetail = activeDetail != null,
+                                signedIn = signedIn,
+                                accountName = account?.name,
+                                localTrackCount = localSongs.size,
+                                localPlaylists = localPlaylists,
+                                updateAvailable = updateState is DesktopUpdateState.Available,
+                                onToggleCollapse = { DesktopSettings.setSidebarCollapsed(!sidebarCollapsed) },
+                                onSelectTab = { tab -> navigateTo(NavEntry(tab)) },
+                                onOpenLocalPlaylist = { plId -> navigateTo(NavEntry(DesktopTab.LIBRARY, DetailTarget.LocalPlaylistTarget(plId))) },
+                                onNewPlaylist = { newPlaylistOpen = true },
+                                onOpenAndroidRepo = { DesktopUpdateChecker.openExternalUrl(DesktopBuildInfo.ANDROID_REPO_URL) },
                             )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 
-                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                val pagePadding = PaddingValues(horizontal = 28.dp, vertical = 22.dp)
-                                if (activeDetail != null) {
-                                    DesktopDetailView(
-                                        target = activeDetail,
-                                        currentSong = effectiveSong,
-                                        isPlaying = effectiveIsPlaying,
-                                        onBack = ::goBack,
-                                        onPlaySongs = { list, idx, src -> playTracks(list, idx, src) },
-                                        onSongMenu = { activeSongMenu = it },
-                                        onOpenShelfItem = { openShelfItem(it) },
-                                        contentPadding = pagePadding,
-                                    )
-                                } else {
-                                    when (activeTab) {
-                                        DesktopTab.HOME -> DesktopHomeView(
-                                            state = homeState,
-                                            listState = homeListState,
+                            VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+
+                            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                DesktopTopBar(
+                                    canGoBack = navCursor > 0,
+                                    canGoForward = navCursor < navHistory.lastIndex,
+                                    searchQuery = searchQuery,
+                                    searchFocusRequester = searchFocusRequester,
+                                    horizontalPadding = pageHPad,
+                                    onBack = ::goBack,
+                                    onForward = ::goForward,
+                                    onSearchQueryChange = { q ->
+                                        searchQuery = q
+                                        searchResults = null
+                                        searchContinuation = null
+                                        if (q.isNotBlank() && (activeTab != DesktopTab.SEARCH || activeDetail != null)) {
+                                            navigateTo(NavEntry(DesktopTab.SEARCH))
+                                        }
+                                    },
+                                    onSearchSubmit = { runSearch() },
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    val pagePadding = PaddingValues(horizontal = pageHPad, vertical = 22.dp)
+                                    if (activeDetail != null) {
+                                        DesktopDetailView(
+                                            target = activeDetail,
                                             currentSong = effectiveSong,
                                             isPlaying = effectiveIsPlaying,
-                                            signedIn = signedIn,
-                                            accountName = account?.name,
-                                            loadingMore = homeLoadingMore,
-                                            hasMore = homeContinuation != null,
-                                            onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
-                                            onItemMore = { item ->
-                                                item.videoId?.let { vid ->
-                                                    activeSongMenu = Song(vid, item.title, item.subtitle, item.thumbnailUrl, isVideo = item.isVideo)
-                                                }
-                                            },
-                                            onRefresh = ::loadHome,
-                                            onLoadMore = {
-                                                val token = homeContinuation ?: return@DesktopHomeView
-                                                if (!homeLoadingMore) {
-                                                    homeLoadingMore = true
-                                                    scope.launch {
-                                                        YtMusicRepository.moreHome(token).onSuccess { more ->
-                                                            val existing = (homeState as? UiState.Success)?.data.orEmpty()
-                                                            homeState = UiState.Success(existing + more.shelves)
-                                                            homeContinuation = more.continuation
-                                                        }
-                                                        homeLoadingMore = false
-                                                    }
-                                                }
-                                            },
-                                            onOpenSettings = { navigateTo(NavEntry(DesktopTab.SETTINGS)) },
+                                            onBack = ::goBack,
+                                            onPlaySongs = { list, idx, src -> playTracks(list, idx, src) },
+                                            onSongMenu = { activeSongMenu = it },
+                                            onOpenShelfItem = { openShelfItem(it) },
                                             contentPadding = pagePadding,
                                         )
-
-                                        DesktopTab.EXPLORE -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
-                                            Column(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize()) {
-                                                PageTopHeader("Explore")
-                                                ExploreScreen(
-                                                    state = exploreState,
-                                                    listState = exploreListState,
-                                                    onCategoryClick = { mood ->
-                                                        navigateTo(
-                                                            NavEntry(
-                                                                DesktopTab.EXPLORE,
-                                                                DetailTarget.MoodCategory(mood.browseId, mood.params, mood.title),
-                                                            ),
-                                                        )
-                                                    },
-                                                    onRetry = ::loadExplore,
-                                                    refreshing = false,
-                                                    onRefresh = ::loadExplore,
-                                                    pullState = pullState,
-                                                    contentPadding = PaddingValues(bottom = 24.dp),
-                                                    showTitle = false,
-                                                )
-                                            }
-                                        }
-
-                                        DesktopTab.LIBRARY -> {
-                                            val links = remember(localSongs.size) {
-                                                listOf(
-                                                    LibraryLink(
-                                                        item = ShelfItem(
-                                                            title = "Local Music",
-                                                            subtitle = "${localSongs.size} tracks on this PC",
-                                                            thumbnailUrl = null,
-                                                            videoId = null,
-                                                            browseId = "local:pc",
-                                                        ),
-                                                        icon = Icons.Rounded.Folder,
-                                                    ),
-                                                )
-                                            }
-                                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
-                                                Column(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize()) {
-                                                    PageTopHeader("Library")
-                                                    LibraryScreen(
-                                                        signedIn = signedIn,
-                                                        state = libraryState,
-                                                        listState = libraryListState,
-                                                        onShelfItemClick = { openShelfItem(it, "Library") },
-                                                        onShelfItemLongPress = { item ->
-                                                            item.videoId?.let { vid ->
-                                                                activeSongMenu = Song(vid, item.title, item.subtitle, item.thumbnailUrl)
+                                    } else {
+                                        when (activeTab) {
+                                            DesktopTab.HOME -> DesktopHomeView(
+                                                state = homeState,
+                                                listState = homeListState,
+                                                currentSong = effectiveSong,
+                                                isPlaying = effectiveIsPlaying,
+                                                signedIn = signedIn,
+                                                accountName = account?.name,
+                                                loadingMore = homeLoadingMore,
+                                                hasMore = homeContinuation != null,
+                                                onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
+                                                onItemMore = { item ->
+                                                    item.videoId?.let { vid ->
+                                                        activeSongMenu = Song(vid, item.title, item.subtitle, item.thumbnailUrl, isVideo = item.isVideo)
+                                                    }
+                                                },
+                                                onRefresh = ::loadHome,
+                                                onLoadMore = {
+                                                    val token = homeContinuation ?: return@DesktopHomeView
+                                                    if (!homeLoadingMore) {
+                                                        homeLoadingMore = true
+                                                        scope.launch {
+                                                            YtMusicRepository.moreHome(token).onSuccess { more ->
+                                                                val existing = (homeState as? UiState.Success)?.data.orEmpty()
+                                                                homeState = UiState.Success(existing + more.shelves)
+                                                                homeContinuation = more.continuation
                                                             }
-                                                        },
-                                                        onNewPlaylist = { newPlaylistOpen = true },
-                                                        onShowAll = { shelf ->
-                                                            shelf.items.firstOrNull()?.let { openShelfItem(it, shelf.title) }
-                                                        },
-                                                        replay = {},
-                                                        onSignIn = { navigateTo(NavEntry(DesktopTab.SETTINGS)) },
-                                                        onRetry = ::loadLibrary,
-                                                        refreshing = false,
-                                                        onRefresh = ::loadLibrary,
-                                                        pullState = pullState,
-                                                        contentPadding = PaddingValues(bottom = 24.dp),
-                                                        links = links,
-                                                        deviceItems = emptyList(),
-                                                        showTitle = false,
-                                                    )
-                                                }
-                                            }
-                                        }
+                                                            homeLoadingMore = false
+                                                        }
+                                                    }
+                                                },
+                                                onOpenSettings = { navigateTo(NavEntry(DesktopTab.SETTINGS)) },
+                                                contentPadding = pagePadding,
+                                            )
 
-                                        DesktopTab.SEARCH -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
-                                            Column(modifier = Modifier.widthIn(max = 980.dp).fillMaxSize()) {
-                                                PageTopHeader(if (searchQuery.isBlank()) "Search" else "Search · $searchQuery")
-                                                SearchScreen(
+                                            DesktopTab.EXPLORE -> DesktopExploreView(
+                                                state = exploreState,
+                                                listState = exploreListState,
+                                                onCategoryClick = { mood ->
+                                                    navigateTo(
+                                                        NavEntry(
+                                                            DesktopTab.EXPLORE,
+                                                            DetailTarget.MoodCategory(mood.browseId, mood.params, mood.title),
+                                                        ),
+                                                    )
+                                                },
+                                                onRetry = ::loadExplore,
+                                                contentPadding = pagePadding,
+                                            )
+
+                                            DesktopTab.LIBRARY -> DesktopLibraryView(
+                                                signedIn = signedIn,
+                                                state = libraryState,
+                                                listState = libraryListState,
+                                                localPlaylists = localPlaylists,
+                                                localTrackCount = localSongs.size,
+                                                likedCount = likedIds.size,
+                                                historyCount = history.size,
+                                                currentSong = effectiveSong,
+                                                isPlaying = effectiveIsPlaying,
+                                                onOpenLocalMusic = { navigateTo(NavEntry(DesktopTab.LOCAL)) },
+                                                onOpenHistory = { navigateTo(NavEntry(DesktopTab.HISTORY)) },
+                                                onOpenLocalPlaylist = { plId -> navigateTo(NavEntry(DesktopTab.LIBRARY, DetailTarget.LocalPlaylistTarget(plId))) },
+                                                onNewPlaylist = { newPlaylistOpen = true },
+                                                onPlaySongs = { list, idx, src -> playTracks(list, idx, src) },
+                                                onShelfItemClick = { item, title -> openShelfItem(item, title) },
+                                                onSongMenu = { activeSongMenu = it },
+                                                onSignIn = { navigateTo(NavEntry(DesktopTab.SETTINGS)) },
+                                                onRetry = ::loadLibrary,
+                                                contentPadding = pagePadding,
+                                            )
+
+                                            DesktopTab.SEARCH -> DesktopSearchView(
                                                 query = searchQuery,
-                                                onQueryChange = { searchQuery = it },
                                                 filter = searchFilter,
+                                                results = searchResults,
+                                                suggestions = searchSuggestions,
+                                                typeaheadResults = searchTypeahead,
+                                                history = searchHistory,
+                                                loadingMore = searchLoadingMore,
+                                                hasMore = searchContinuation != null,
+                                                listState = searchListState,
                                                 currentSong = effectiveSong,
                                                 isPlaying = effectiveIsPlaying,
                                                 onFilterChange = { f ->
                                                     searchFilter = f
                                                     if (searchQuery.isNotBlank()) runSearch(searchQuery, f)
                                                 },
-                                                results = searchResults,
-                                                loadingMore = searchLoadingMore,
-                                                onLoadMore = {
-                                                    val tok = searchContinuation ?: return@SearchScreen
-                                                    if (searchLoadingMore) return@SearchScreen
-                                                    searchLoadingMore = true
-                                                    scope.launch {
-                                                        YtMusicRepository.searchContinuation(tok, searchFilter).onSuccess { more ->
-                                                            val cur = (searchResults as? UiState.Success)?.data.orEmpty()
-                                                            searchResults = UiState.Success(cur + more.rows)
-                                                            searchContinuation = more.continuation
-                                                        }
-                                                        searchLoadingMore = false
-                                                    }
+                                                onSuggestionClick = { sug ->
+                                                    searchQuery = sug
+                                                    runSearch(sug)
                                                 },
-                                                listState = searchListState,
-                                                scrollResetTrigger = searchScrollReset,
-                                                focusRequested = false,
-                                                onFocusHandled = {},
-                                                onSongClick = { songs, idx ->
+                                                onPlaySongs = { songs, idx, src ->
                                                     songs.getOrNull(idx)?.let { s ->
                                                         recordSearchEntity(
                                                             SearchHistoryEntity(
@@ -762,21 +725,10 @@ fun EquinoxDesktopApp(
                                                             ),
                                                         )
                                                     }
-                                                    playTracks(songs, idx, sourceLabel = "Search")
+                                                    playTracks(songs, idx, sourceLabel = src)
                                                 },
-                                                onSongLongPress = { activeSongMenu = it },
-                                                onSongSwipe = { dispatchPlayNext(it) },
-                                                onTopResultPlay = { playTracks(listOf(it), 0, sourceLabel = "Search") },
-                                                onTopResultPlaylist = { playTracks(listOf(it), 0, sourceLabel = "Search") },
+                                                onSongMenu = { activeSongMenu = it },
                                                 onBrowseClick = ::openBrowseItem,
-                                                history = searchHistory,
-                                                suggestions = searchSuggestions,
-                                                typeaheadResults = searchTypeahead,
-                                                onSubmit = { runSearch() },
-                                                onSuggestionClick = { sug ->
-                                                    searchQuery = sug
-                                                    runSearch(sug)
-                                                },
                                                 onHistoryClick = { ent ->
                                                     when (ent.entityType) {
                                                         EntityType.TRACK -> playTracks(
@@ -789,68 +741,112 @@ fun EquinoxDesktopApp(
                                                 },
                                                 onHistoryRemove = { id -> saveSearchHistory(searchHistory.filterNot { it.id == id }) },
                                                 onHistoryClear = { saveSearchHistory(emptyList()) },
-                                                onTypeaheadLongPress = { activeSongMenu = it },
-                                                contentPadding = PaddingValues(bottom = 24.dp),
-                                                topPadding = 0.dp,
-                                                showField = false,
+                                                onLoadMore = {
+                                                    val tok = searchContinuation ?: return@DesktopSearchView
+                                                    if (searchLoadingMore) return@DesktopSearchView
+                                                    searchLoadingMore = true
+                                                    scope.launch {
+                                                        YtMusicRepository.searchContinuation(tok, searchFilter).onSuccess { more ->
+                                                            val cur = (searchResults as? UiState.Success)?.data.orEmpty()
+                                                            searchResults = UiState.Success(cur + more.rows)
+                                                            searchContinuation = more.continuation
+                                                        }
+                                                        searchLoadingMore = false
+                                                    }
+                                                },
+                                                onRetry = { runSearch() },
+                                                contentPadding = pagePadding,
                                             )
-                                            }
+
+                                            DesktopTab.LOCAL -> DesktopLocalMusicView(
+                                                currentSong = effectiveSong,
+                                                isPlaying = effectiveIsPlaying,
+                                                onPlaySongs = { list, idx, src ->
+                                                    // Local PC files always play on this PC
+                                                    if (isRemoteMode) equiConnect.switchToThisPc()
+                                                    controller.play(list, idx, src)
+                                                },
+                                                onSongMenu = { activeSongMenu = it },
+                                                contentPadding = pagePadding,
+                                            )
+
+                                            DesktopTab.HISTORY -> DesktopHistoryView(
+                                                history = history,
+                                                currentSong = effectiveSong,
+                                                isPlaying = effectiveIsPlaying,
+                                                onPlaySongs = { list, idx, src -> playTracks(list, idx, src) },
+                                                onSongMenu = { activeSongMenu = it },
+                                                contentPadding = pagePadding,
+                                            )
+
+                                            DesktopTab.SETTINGS -> DesktopSettingsView(
+                                                controller = controller,
+                                                equiConnect = equiConnect,
+                                                onSignedInChanged = { authRefreshTick++ },
+                                                contentPadding = pagePadding,
+                                            )
                                         }
-
-                                        DesktopTab.LOCAL -> DesktopLocalMusicView(
-                                            currentSong = effectiveSong,
-                                            isPlaying = effectiveIsPlaying,
-                                            onPlaySongs = { list, idx, src ->
-                                                // Local PC files always play on this PC
-                                                if (isRemoteMode) equiConnect.switchToThisPc()
-                                                controller.play(list, idx, src)
-                                            },
-                                            onSongMenu = { activeSongMenu = it },
-                                            contentPadding = pagePadding,
-                                        )
-
-                                        DesktopTab.HISTORY -> DesktopHistoryView(
-                                            history = history,
-                                            currentSong = effectiveSong,
-                                            isPlaying = effectiveIsPlaying,
-                                            onPlaySongs = { list, idx, src -> playTracks(list, idx, src) },
-                                            onSongMenu = { activeSongMenu = it },
-                                            contentPadding = pagePadding,
-                                        )
-
-                                        DesktopTab.SETTINGS -> DesktopSettingsView(
-                                            controller = controller,
-                                            equiConnect = equiConnect,
-                                            onSignedInChanged = { authRefreshTick++ },
-                                            contentPadding = pagePadding,
-                                        )
                                     }
                                 }
                             }
+
+                            // Docked Right Side Panel on medium/wide windows (>= 1140dp)
+                            if (hasSidePanel && !overlaySidePanel) {
+                                VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                DesktopSidePanel(
+                                    activeTab = rightPanel,
+                                    controller = controller,
+                                    equiConnect = equiConnect,
+                                    effectiveSong = effectiveSong,
+                                    effectiveIsPlaying = effectiveIsPlaying,
+                                    effectiveQueue = effectiveQueue,
+                                    effectiveQueueIndex = effectiveQueueIndex,
+                                    isRemoteMode = isRemoteMode,
+                                    lyrics = lyrics,
+                                    lyricsSource = lyricsSource,
+                                    lyricsUnavailable = lyricsUnavailable,
+                                    onJumpToQueue = ::dispatchJumpToQueue,
+                                    onRemoveFromQueue = controller::removeFromQueue,
+                                    onClearQueue = controller::clearQueue,
+                                    onSeekMs = ::dispatchSeekMs,
+                                    onSelectTab = { DesktopSettings.setRightPanel(it) },
+                                    onClose = { DesktopSettings.setRightPanel(DesktopRightPanel.NONE) },
+                                    panelWidth = sidePanelWidth,
+                                )
+                            }
                         }
 
-                        // Right Collapsible Side Panel (Lyrics / Queue / Devices)
-                        if (rightPanel != DesktopRightPanel.NONE) {
-                            VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-                            DesktopSidePanel(
-                                activeTab = rightPanel,
-                                controller = controller,
-                                equiConnect = equiConnect,
-                                effectiveSong = effectiveSong,
-                                effectiveIsPlaying = effectiveIsPlaying,
-                                effectiveQueue = effectiveQueue,
-                                effectiveQueueIndex = effectiveQueueIndex,
-                                isRemoteMode = isRemoteMode,
-                                lyrics = lyrics,
-                                lyricsSource = lyricsSource,
-                                lyricsUnavailable = lyricsUnavailable,
-                                onJumpToQueue = ::dispatchJumpToQueue,
-                                onRemoveFromQueue = controller::removeFromQueue,
-                                onClearQueue = controller::clearQueue,
-                                onSeekMs = ::dispatchSeekMs,
-                                onSelectTab = { DesktopSettings.setRightPanel(it) },
-                                onClose = { DesktopSettings.setRightPanel(DesktopRightPanel.NONE) },
+                        // Anchored Overlay Side Panel on compact windows (< 1140dp) so main content is never crushed
+                        if (overlaySidePanel) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.44f))
+                                    .clickable { DesktopSettings.setRightPanel(DesktopRightPanel.NONE) },
                             )
+                            Row(modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
+                                VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                                DesktopSidePanel(
+                                    activeTab = rightPanel,
+                                    controller = controller,
+                                    equiConnect = equiConnect,
+                                    effectiveSong = effectiveSong,
+                                    effectiveIsPlaying = effectiveIsPlaying,
+                                    effectiveQueue = effectiveQueue,
+                                    effectiveQueueIndex = effectiveQueueIndex,
+                                    isRemoteMode = isRemoteMode,
+                                    lyrics = lyrics,
+                                    lyricsSource = lyricsSource,
+                                    lyricsUnavailable = lyricsUnavailable,
+                                    onJumpToQueue = ::dispatchJumpToQueue,
+                                    onRemoveFromQueue = controller::removeFromQueue,
+                                    onClearQueue = controller::clearQueue,
+                                    onSeekMs = ::dispatchSeekMs,
+                                    onSelectTab = { DesktopSettings.setRightPanel(it) },
+                                    onClose = { DesktopSettings.setRightPanel(DesktopRightPanel.NONE) },
+                                    panelWidth = 320.dp,
+                                )
+                            }
                         }
                     }
 
@@ -953,6 +949,7 @@ private fun DesktopTopBar(
     canGoForward: Boolean,
     searchQuery: String,
     searchFocusRequester: FocusRequester,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -965,7 +962,7 @@ private fun DesktopTopBar(
             .fillMaxWidth()
             .height(58.dp)
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1068,25 +1065,6 @@ private fun DesktopTopBar(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PageTopHeader(title: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 10.dp),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.displayLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(6.dp))
-        EclipseHorizonRule(modifier = Modifier.widthIn(max = 320.dp))
     }
 }
 
@@ -1402,242 +1380,254 @@ private fun DesktopBottomPlayerBar(
             .background(MaterialTheme.colorScheme.surface)
             .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(86.dp)
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Left: Artwork + Title + Like grouped tightly together (no floating gap)
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val compactBar = maxWidth < 1080.dp
+            val barHPad = if (compactBar) 12.dp else 20.dp
+            val leftWeight = if (compactBar) 0.27f else 0.30f
+            val centerWeight = if (compactBar) 0.44f else 0.42f
+            val rightWeight = if (compactBar) 0.29f else 0.28f
+            val titleMaxW = if (compactBar) 144.dp else 240.dp
+            val volSliderW = if (compactBar) 64.dp else 92.dp
+
             Row(
-                modifier = Modifier.weight(0.30f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(86.dp)
+                    .padding(horizontal = barHPad),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Left: Artwork + Title + Like grouped tightly together (no floating gap)
                 Row(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(10.dp))
-                        .pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)
-                        .clickable(enabled = song != null, onClick = onFullscreen)
-                        .padding(6.dp),
+                    modifier = Modifier.weight(leftWeight),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center,
+                            .weight(1f, fill = false)
+                            .clip(RoundedCornerShape(10.dp))
+                            .pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)
+                            .clickable(enabled = song != null, onClick = onFullscreen)
+                            .padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (song?.thumbnailUrl != null) {
-                            AsyncImage(
-                                model = song.thumbnailUrl.artworkAt(ROW_ART_PX),
-                                contentDescription = song.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
+                        Box(
+                            modifier = Modifier
+                                .size(if (compactBar) 46.dp else 52.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (song?.thumbnailUrl != null) {
+                                AsyncImage(
+                                    model = song.thumbnailUrl.artworkAt(ROW_ART_PX),
+                                    contentDescription = song.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.widthIn(max = titleMaxW)) {
+                            Text(
+                                text = song?.title ?: "Nothing playing",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
-                            Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = song?.artist ?: "Pick any track to listen",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.widthIn(max = 220.dp)) {
+                    if (song != null) {
+                        Spacer(Modifier.width(2.dp))
+                        IconButton(
+                            onClick = onToggleLike,
+                            modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand),
+                        ) {
+                            Icon(
+                                imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = if (isLiked) "Unlike" else "Like",
+                                tint = if (isLiked) Color(0xFFF43F5E) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Center: Transport + ThinSlider Scrubber
+                Column(
+                    modifier = Modifier.weight(centerWeight).padding(horizontal = if (compactBar) 8.dp else 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (compactBar) 6.dp else 10.dp),
+                    ) {
+                        IconButton(onClick = onToggleShuffle, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
+                            Icon(
+                                Icons.Rounded.Shuffle,
+                                contentDescription = "Shuffle",
+                                tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                        IconButton(onClick = onPrevious, enabled = song != null, modifier = Modifier.size(34.dp).pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)) {
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = if (song != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), modifier = Modifier.size(22.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (song != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                                .pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)
+                                .clickable(enabled = song != null, onClick = onPlayPause),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isLoading) {
+                                CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                            } else {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = if (song != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
+                        }
+                        IconButton(onClick = onNext, enabled = song != null, modifier = Modifier.size(34.dp).pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = if (song != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), modifier = Modifier.size(22.dp))
+                        }
+                        IconButton(onClick = onCycleRepeat, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
+                            Icon(
+                                imageVector = if (repeatMode == RepeatModes.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                contentDescription = "Repeat",
+                                tint = if (repeatMode != RepeatModes.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().height(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            text = song?.title ?: "Nothing playing",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = song?.artist ?: "Pick any track to listen",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = formatClock(if (dragging) (dragFraction * durationMs).toLong() else positionMs),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.width(36.dp),
+                        )
+                        ThinSlider(
+                            value = progress,
+                            onValueChange = { f ->
+                                if (song != null && durationMs > 0L) {
+                                    dragging = true
+                                    dragFraction = f
+                                }
+                            },
+                            onValueChangeFinished = {
+                                if (dragging) {
+                                    onSeekFraction(dragFraction)
+                                    dragging = false
+                                }
+                            },
+                            loading = isLoading,
+                            idleHeight = 4.dp,
+                            activeHeight = 7.dp,
+                            activeColor = MaterialTheme.colorScheme.primary,
+                            inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+                            markerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp).pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default),
+                        )
+                        Text(
+                            text = formatClock(durationMs),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier.width(36.dp),
                         )
                     }
                 }
-                if (song != null) {
-                    Spacer(Modifier.width(4.dp))
-                    IconButton(
-                        onClick = onToggleLike,
-                        modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand),
-                    ) {
+
+                // Right: Lyrics, Queue, Connect Devices, Volume, Fullscreen
+                Row(
+                    modifier = Modifier.weight(rightWeight),
+                    horizontalArrangement = Arrangement.spacedBy(if (compactBar) 0.dp else 2.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onToggleLyrics, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(
-                            imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = if (isLiked) "Unlike" else "Like",
-                            tint = if (isLiked) Color(0xFFF43F5E) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            EquinoxIcons.LyricsQuote,
+                            contentDescription = "Lyrics",
+                            tint = if (rightPanel == DesktopRightPanel.LYRICS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                }
-            }
-
-            // Center: Transport + ThinSlider Scrubber
-            Column(
-                modifier = Modifier.weight(0.42f).padding(horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    IconButton(onClick = onToggleShuffle, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
+                    IconButton(onClick = onToggleQueue, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(
-                            Icons.Rounded.Shuffle,
-                            contentDescription = "Shuffle",
-                            tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(17.dp),
+                            Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = "Queue",
+                            tint = if (rightPanel == DesktopRightPanel.QUEUE) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
-                    IconButton(onClick = onPrevious, enabled = song != null, modifier = Modifier.size(34.dp).pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = if (song != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), modifier = Modifier.size(22.dp))
+                    IconButton(onClick = onToggleConnect, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
+                        Icon(
+                            Icons.Rounded.Devices,
+                            contentDescription = "Connect to a device",
+                            tint = if (rightPanel == DesktopRightPanel.CONNECT || activeRemoteName != null || peerCount > 0) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(if (song != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                            .pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)
-                            .clickable(enabled = song != null, onClick = onPlayPause),
-                        contentAlignment = Alignment.Center,
+                    IconButton(
+                        onClick = { onVolumeChange(if (volume > 0.01f) 0f else 0.85f) },
+                        modifier = Modifier.size(30.dp).pointerHoverIcon(PointerIcon.Hand),
                     ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
-                        } else {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = if (song != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
-                    }
-                    IconButton(onClick = onNext, enabled = song != null, modifier = Modifier.size(34.dp).pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = if (song != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), modifier = Modifier.size(22.dp))
-                    }
-                    IconButton(onClick = onCycleRepeat, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(
-                            imageVector = if (repeatMode == RepeatModes.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                            contentDescription = "Repeat",
-                            tint = if (repeatMode != RepeatModes.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(17.dp),
+                            imageVector = when {
+                                volume <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeOff
+                                volume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                                else -> Icons.AutoMirrored.Rounded.VolumeUp
+                            },
+                            contentDescription = "Mute",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
-                }
-                Row(
-                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().height(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = formatClock(if (dragging) (dragFraction * durationMs).toLong() else positionMs),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.width(38.dp),
-                    )
                     ThinSlider(
-                        value = progress,
-                        onValueChange = { f ->
-                            if (song != null && durationMs > 0L) {
-                                dragging = true
-                                dragFraction = f
-                            }
-                        },
-                        onValueChangeFinished = {
-                            if (dragging) {
-                                onSeekFraction(dragFraction)
-                                dragging = false
-                            }
-                        },
-                        loading = isLoading,
+                        value = volume,
+                        onValueChange = onVolumeChange,
                         idleHeight = 4.dp,
                         activeHeight = 7.dp,
-                        activeColor = MaterialTheme.colorScheme.primary,
+                        activeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
                         inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
                         markerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp).pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default),
+                        modifier = Modifier.width(volSliderW).padding(horizontal = 4.dp).pointerHoverIcon(PointerIcon.Hand),
                     )
-                    Text(
-                        text = formatClock(durationMs),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.width(38.dp),
-                    )
-                }
-            }
-
-            // Right: Lyrics, Queue, Connect Devices, Volume, Fullscreen
-            Row(
-                modifier = Modifier.weight(0.28f),
-                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onToggleLyrics, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
-                    Icon(
-                        EquinoxIcons.LyricsQuote,
-                        contentDescription = "Lyrics",
-                        tint = if (rightPanel == DesktopRightPanel.LYRICS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(onClick = onToggleQueue, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = "Queue",
-                        tint = if (rightPanel == DesktopRightPanel.QUEUE) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(onClick = onToggleConnect, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
-                    Icon(
-                        Icons.Rounded.Devices,
-                        contentDescription = "Connect to a device",
-                        tint = if (rightPanel == DesktopRightPanel.CONNECT || activeRemoteName != null || peerCount > 0) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(
-                    onClick = { onVolumeChange(if (volume > 0.01f) 0f else 0.85f) },
-                    modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand),
-                ) {
-                    Icon(
-                        imageVector = when {
-                            volume <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeOff
-                            volume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
-                            else -> Icons.AutoMirrored.Rounded.VolumeUp
-                        },
-                        contentDescription = "Mute",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                ThinSlider(
-                    value = volume,
-                    onValueChange = onVolumeChange,
-                    idleHeight = 4.dp,
-                    activeHeight = 7.dp,
-                    activeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
-                    inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
-                    markerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                    modifier = Modifier.width(88.dp).padding(horizontal = 4.dp).pointerHoverIcon(PointerIcon.Hand),
-                )
-                IconButton(onClick = onFullscreen, enabled = song != null, modifier = Modifier.size(34.dp).pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)) {
-                    Icon(
-                        Icons.Rounded.Fullscreen,
-                        contentDescription = "Fullscreen (F11)",
-                        tint = if (song != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                        modifier = Modifier.size(21.dp),
-                    )
+                    IconButton(onClick = onFullscreen, enabled = song != null, modifier = Modifier.size(32.dp).pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)) {
+                        Icon(
+                            Icons.Rounded.Fullscreen,
+                            contentDescription = "Fullscreen (F11)",
+                            tint = if (song != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
