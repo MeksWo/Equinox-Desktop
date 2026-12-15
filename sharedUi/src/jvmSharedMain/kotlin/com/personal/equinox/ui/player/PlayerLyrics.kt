@@ -1794,6 +1794,7 @@ internal fun LyricsPanel(
      * read from its top edge leaves most of the screen below the words.
      */
     centerFocus: Boolean = false,
+    fontScale: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
     val panelPlaying = isPlaying && active
@@ -1947,7 +1948,7 @@ internal fun LyricsPanel(
         } else {
             val info = listState.layoutInfo
             val span = info.viewportEndOffset - info.viewportStartOffset
-            info.viewportStartOffset + (span * 0.36f).roundToInt() - size / 2
+            info.viewportStartOffset + (span * 0.32f).roundToInt() - size / 2
         }
     }
     // Nothing resets [browsing] off [controlsOpen] any more. It used to, so
@@ -2058,11 +2059,11 @@ internal fun LyricsPanel(
         // be brought to the middle.
         contentPadding = PaddingValues(
             top = if (centered) {
-                with(LocalDensity.current) { viewportHeight.toDp() } * 0.36f
+                with(LocalDensity.current) { viewportHeight.toDp() } * 0.32f
             } else {
                 40.dp - GLOW_ROOM
             },
-            bottom = with(LocalDensity.current) { viewportHeight.toDp() } * 0.72f,
+            bottom = with(LocalDensity.current) { viewportHeight.toDp() } * 0.62f,
             start = PLAYER_GUTTER - GLOW_ROOM,
             end = PLAYER_GUTTER - GLOW_ROOM,
         ),
@@ -2223,17 +2224,18 @@ internal fun LyricsPanel(
                 }
             } else {
                 val alignEnd = duet && line.alignment == LyricAlignment.End
+                val clampedScale = fontScale.coerceIn(0.55f, 1.25f)
                 val style = if (isSynced) {
                     MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 34.sp,
-                        lineHeight = 41.sp,
+                        fontSize = (34f * clampedScale).sp,
+                        lineHeight = (41f * clampedScale).sp,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
                 } else {
                     MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 30.sp,
-                        lineHeight = 38.sp,
+                        fontSize = (30f * clampedScale).sp,
+                        lineHeight = (38f * clampedScale).sp,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )

@@ -237,16 +237,18 @@ fun main() {
                     controller = controller,
                     equiConnect = equiConnect,
                     searchFocusRequester = searchFocus,
+                    isFullscreen = fullscreenMode,
                     onEnterFullscreen = { setFullscreen(true) },
                     onSearchActiveChanged = { searchActive = it },
                 )
             }
 
             if (fullscreenMode) {
+                // +1px off-bottom height prevents Windows DWM/MPO exclusive-fullscreen swapchain flicker while covering 100% of taskbar
                 val fsWindowState = rememberWindowState(
                     placement = WindowPlacement.Floating,
                     position = WindowPosition.Absolute(fullscreenBounds.x.dp, fullscreenBounds.y.dp),
-                    size = DpSize(fullscreenBounds.width.dp, fullscreenBounds.height.dp),
+                    size = DpSize(fullscreenBounds.width.dp, (fullscreenBounds.height + 1).dp),
                 )
                 Window(
                     onCloseRequest = {
@@ -295,15 +297,15 @@ fun main() {
                             fullscreenBounds.x,
                             fullscreenBounds.y,
                             fullscreenBounds.width,
-                            fullscreenBounds.height,
+                            fullscreenBounds.height + 1,
                         )
-                        // Brief topmost pulse guarantees foreground Z-order on Windows without staying alwaysOnTop during Alt-Tab
-                        window.isAlwaysOnTop = true
                         window.toFront()
                         window.requestFocus()
-                        kotlinx.coroutines.delay(90L)
-                        window.isAlwaysOnTop = false
+                        // Wait briefly so Windows transfers foreground focus cleanly from main window before hiding it
+                        kotlinx.coroutines.delay(140L)
                         mainHiddenForFullscreen = true
+                        window.toFront()
+                        window.requestFocus()
                     }
                     EquinoxDesktopFullscreenHost(
                         controller = controller,

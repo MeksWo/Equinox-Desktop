@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -161,15 +162,17 @@ fun DesktopFullscreenPlayer(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF07070A))
+            .padding(bottom = 1.dp)
             .onPointerEvent(PointerEventType.Move) { pointerActivityTick++ },
     ) {
         // Mathematically guarantees artwork + title + scrubber + transport + volume NEVER clip at 100%-150% DPI
         val stageWidth = minOf(maxHeight - 330.dp, maxWidth * 0.28f).coerceIn(260.dp, 440.dp)
+        val stageHeight = (stageWidth + 280.dp).coerceAtMost((maxHeight - 132.dp).coerceAtLeast(420.dp))
         val outerHPad = (maxWidth * 0.05f).coerceIn(36.dp, 88.dp)
         val stageGap = (maxWidth * 0.042f).coerceIn(44.dp, 76.dp)
 
-        // Artwork-First live Mesh Gradient backdrop + calibrated obsidian contrast scrim (R-25)
-        ArtworkMeshBackdrop(mesh = mesh, modifier = Modifier.fillMaxSize())
+        // Pre-smoothed CPU artwork mesh (blurRadius = 0.dp avoids full-screen RenderEffect FBO thrashing on integrated GPUs)
+        ArtworkMeshBackdrop(mesh = mesh, blurRadius = 0.dp, modifier = Modifier.fillMaxSize())
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -390,10 +393,11 @@ fun DesktopFullscreenPlayer(
                     }
                 }
 
-                // Right Stage: Full-height Synced Lyrics or Up Next Queue
+                // Right Stage: Vertical height matched to artwork + controls stage for optical balance
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(max = stageHeight)
                         .fillMaxHeight(),
                 ) {
                     when (stageTab) {
@@ -418,6 +422,7 @@ fun DesktopFullscreenPlayer(
                                     isPlaying = isPlaying,
                                     onSeekToLine = onSeekMs,
                                     centerFocus = true,
+                                    fontScale = 0.90f,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                                 else -> Column(modifier = Modifier.fillMaxSize()) {
@@ -430,6 +435,7 @@ fun DesktopFullscreenPlayer(
                                             isPlaying = isPlaying,
                                             onSeekToLine = onSeekMs,
                                             centerFocus = true,
+                                            fontScale = 0.90f,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }

@@ -228,6 +228,7 @@ private fun SideLyricsBody(
                     isPlaying = isPlaying,
                     onSeekToLine = onSeekMs,
                     centerFocus = true,
+                    fontScale = 0.64f,
                     modifier = Modifier.fillMaxSize(),
                 )
                 else -> Column(modifier = Modifier.fillMaxSize()) {
@@ -240,6 +241,7 @@ private fun SideLyricsBody(
                             isPlaying = isPlaying,
                             onSeekToLine = onSeekMs,
                             centerFocus = true,
+                            fontScale = 0.64f,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

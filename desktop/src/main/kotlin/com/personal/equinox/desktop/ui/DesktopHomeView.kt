@@ -56,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.personal.equinox.data.model.CARD_ART_PX
 import com.personal.equinox.data.model.HomeShelf
@@ -492,7 +493,7 @@ private fun DesktopHorizontalShelf(
 
         LazyRow(
             state = rowState,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(items, key = { "${it.videoId ?: it.browseId ?: it.title}_${it.subtitle}" }) { item ->
                 val isArtist = item.videoId == null && (item.browseId?.startsWith("UC") == true || item.browseId?.startsWith("MPAD") == true)
@@ -523,7 +524,7 @@ private fun DesktopMediaCard(
 
     Column(
         modifier = Modifier
-            .width(176.dp)
+            .width(180.dp)
             .clip(cardShape)
             .background(
                 when {
@@ -589,7 +590,7 @@ private fun DesktopMediaCard(
             Spacer(Modifier.height(3.dp))
             Text(
                 text = item.subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

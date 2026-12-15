@@ -60,6 +60,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -237,7 +238,8 @@ private fun CollectionDetailContent(
     modifier: Modifier = Modifier,
 ) {
     val songs = (state as? UiState.Success)?.data?.songs.orEmpty()
-    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = contentPadding) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             DetailHeader(
                 title = title,
@@ -282,6 +284,7 @@ private fun CollectionDetailContent(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -296,7 +299,8 @@ private fun LocalPlaylistDetailContent(
     modifier: Modifier = Modifier,
 ) {
     val songs = remember(playlist.songs) { playlist.songs.map { it.toSong() } }
-    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = contentPadding) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             DetailHeader(
                 title = playlist.title,
@@ -336,6 +340,7 @@ private fun LocalPlaylistDetailContent(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -356,7 +361,8 @@ private fun ArtistDetailContent(
     val page = (state as? UiState.Success)?.data
     val displayName = page?.name ?: fallbackName
     val sub = listOfNotNull(page?.monthlyListenerCount, page?.subscriberCountText).joinToString(" · ")
-    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = contentPadding) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             DetailHeader(
                 title = displayName,
@@ -423,6 +429,7 @@ private fun ArtistDetailContent(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -435,7 +442,8 @@ private fun MoodCategoryContent(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = contentPadding) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
                 Text(cleanDesktopHeading(title), style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onBackground)
@@ -471,6 +479,7 @@ private fun MoodCategoryContent(
                 }
             }
         }
+    }
     }
 }
 
@@ -603,7 +612,8 @@ fun DesktopLocalMusicView(
         }
     }
 
-    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = contentPadding) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -733,6 +743,7 @@ fun DesktopLocalMusicView(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -745,7 +756,8 @@ fun DesktopHistoryView(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = contentPadding) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+    LazyColumn(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize(), contentPadding = contentPadding) {
         item {
             Text("Recently Played", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onBackground)
             Spacer(Modifier.height(6.dp))
@@ -768,6 +780,7 @@ fun DesktopHistoryView(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -777,11 +790,11 @@ fun DesktopTrackTableHeader() {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("#", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(30.dp))
-            Spacer(Modifier.width(64.dp))
+            Text("#", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.width(30.dp))
+            Spacer(Modifier.width(62.dp))
             Text("Title", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.58f))
             Text("Album", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.42f))
-            Text("Time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(50.dp))
+            Text("Time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.width(50.dp))
             Spacer(Modifier.width(34.dp))
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
@@ -880,6 +893,7 @@ fun DesktopTrackRow(
             text = song.durationText.orEmpty(),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
             modifier = Modifier.width(50.dp),
         )
         IconButton(onClick = onMore, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {

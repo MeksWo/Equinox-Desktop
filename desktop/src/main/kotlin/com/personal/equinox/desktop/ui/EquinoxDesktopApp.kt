@@ -102,6 +102,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -178,6 +179,7 @@ fun EquinoxDesktopApp(
     controller: DesktopPlayerController,
     equiConnect: DesktopEquiConnectManager,
     searchFocusRequester: FocusRequester,
+    isFullscreen: Boolean,
     onEnterFullscreen: () -> Unit,
     onSearchActiveChanged: (Boolean) -> Unit,
 ) {
@@ -216,12 +218,12 @@ fun EquinoxDesktopApp(
     }
     val isRemoteMode = activeRemotePeer != null && remoteState != null
 
-    // Smooth remote clock ticker so the scrubber & lyrics tick smoothly when controlling Phone
+    // Smooth remote clock ticker (pauses in main window while Fullscreen host owns the ticker)
     var remoteClockMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(isRemoteMode, remoteState) {
+    LaunchedEffect(isRemoteMode, remoteState, isFullscreen) {
         val rs = remoteState
-        if (!isRemoteMode || rs == null) {
-            remoteClockMs = 0L
+        if (!isRemoteMode || rs == null || isFullscreen) {
+            if (!isRemoteMode || rs == null) remoteClockMs = 0L
             return@LaunchedEffect
         }
         while (true) {
@@ -645,26 +647,28 @@ fun EquinoxDesktopApp(
                                             contentPadding = pagePadding,
                                         )
 
-                                        DesktopTab.EXPLORE -> Column(modifier = Modifier.fillMaxSize()) {
-                                            PageTopHeader("Explore")
-                                            ExploreScreen(
-                                                state = exploreState,
-                                                listState = exploreListState,
-                                                onCategoryClick = { mood ->
-                                                    navigateTo(
-                                                        NavEntry(
-                                                            DesktopTab.EXPLORE,
-                                                            DetailTarget.MoodCategory(mood.browseId, mood.params, mood.title),
-                                                        ),
-                                                    )
-                                                },
-                                                onRetry = ::loadExplore,
-                                                refreshing = false,
-                                                onRefresh = ::loadExplore,
-                                                pullState = pullState,
-                                                contentPadding = PaddingValues(bottom = 24.dp),
-                                                showTitle = false,
-                                            )
+                                        DesktopTab.EXPLORE -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+                                            Column(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize()) {
+                                                PageTopHeader("Explore")
+                                                ExploreScreen(
+                                                    state = exploreState,
+                                                    listState = exploreListState,
+                                                    onCategoryClick = { mood ->
+                                                        navigateTo(
+                                                            NavEntry(
+                                                                DesktopTab.EXPLORE,
+                                                                DetailTarget.MoodCategory(mood.browseId, mood.params, mood.title),
+                                                            ),
+                                                        )
+                                                    },
+                                                    onRetry = ::loadExplore,
+                                                    refreshing = false,
+                                                    onRefresh = ::loadExplore,
+                                                    pullState = pullState,
+                                                    contentPadding = PaddingValues(bottom = 24.dp),
+                                                    showTitle = false,
+                                                )
+                                            }
                                         }
 
                                         DesktopTab.LIBRARY -> {
@@ -682,39 +686,42 @@ fun EquinoxDesktopApp(
                                                     ),
                                                 )
                                             }
-                                            Column(modifier = Modifier.fillMaxSize()) {
-                                                PageTopHeader("Library")
-                                                LibraryScreen(
-                                                    signedIn = signedIn,
-                                                    state = libraryState,
-                                                    listState = libraryListState,
-                                                    onShelfItemClick = { openShelfItem(it, "Library") },
-                                                    onShelfItemLongPress = { item ->
-                                                        item.videoId?.let { vid ->
-                                                            activeSongMenu = Song(vid, item.title, item.subtitle, item.thumbnailUrl)
-                                                        }
-                                                    },
-                                                    onNewPlaylist = { newPlaylistOpen = true },
-                                                    onShowAll = { shelf ->
-                                                        shelf.items.firstOrNull()?.let { openShelfItem(it, shelf.title) }
-                                                    },
-                                                    replay = {},
-                                                    onSignIn = { navigateTo(NavEntry(DesktopTab.SETTINGS)) },
-                                                    onRetry = ::loadLibrary,
-                                                    refreshing = false,
-                                                    onRefresh = ::loadLibrary,
-                                                    pullState = pullState,
-                                                    contentPadding = PaddingValues(bottom = 24.dp),
-                                                    links = links,
-                                                    deviceItems = emptyList(),
-                                                    showTitle = false,
-                                                )
+                                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+                                                Column(modifier = Modifier.widthIn(max = 1140.dp).fillMaxSize()) {
+                                                    PageTopHeader("Library")
+                                                    LibraryScreen(
+                                                        signedIn = signedIn,
+                                                        state = libraryState,
+                                                        listState = libraryListState,
+                                                        onShelfItemClick = { openShelfItem(it, "Library") },
+                                                        onShelfItemLongPress = { item ->
+                                                            item.videoId?.let { vid ->
+                                                                activeSongMenu = Song(vid, item.title, item.subtitle, item.thumbnailUrl)
+                                                            }
+                                                        },
+                                                        onNewPlaylist = { newPlaylistOpen = true },
+                                                        onShowAll = { shelf ->
+                                                            shelf.items.firstOrNull()?.let { openShelfItem(it, shelf.title) }
+                                                        },
+                                                        replay = {},
+                                                        onSignIn = { navigateTo(NavEntry(DesktopTab.SETTINGS)) },
+                                                        onRetry = ::loadLibrary,
+                                                        refreshing = false,
+                                                        onRefresh = ::loadLibrary,
+                                                        pullState = pullState,
+                                                        contentPadding = PaddingValues(bottom = 24.dp),
+                                                        links = links,
+                                                        deviceItems = emptyList(),
+                                                        showTitle = false,
+                                                    )
+                                                }
                                             }
                                         }
 
-                                        DesktopTab.SEARCH -> Column(modifier = Modifier.fillMaxSize()) {
-                                            PageTopHeader(if (searchQuery.isBlank()) "Search" else "Search · $searchQuery")
-                                            SearchScreen(
+                                        DesktopTab.SEARCH -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+                                            Column(modifier = Modifier.widthIn(max = 980.dp).fillMaxSize()) {
+                                                PageTopHeader(if (searchQuery.isBlank()) "Search" else "Search · $searchQuery")
+                                                SearchScreen(
                                                 query = searchQuery,
                                                 onQueryChange = { searchQuery = it },
                                                 filter = searchFilter,
@@ -787,6 +794,7 @@ fun EquinoxDesktopApp(
                                                 topPadding = 0.dp,
                                                 showField = false,
                                             )
+                                            }
                                         }
 
                                         DesktopTab.LOCAL -> DesktopLocalMusicView(
@@ -1103,10 +1111,10 @@ private fun DesktopNavRail(
             .width(if (collapsed) 72.dp else 232.dp)
             .fillMaxHeight()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = if (collapsed) 10.dp else 14.dp, vertical = 16.dp),
+            .padding(horizontal = if (collapsed) 10.dp else 14.dp, vertical = 0.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = if (collapsed) 0.dp else 4.dp),
+            modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = if (collapsed) 0.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.SpaceBetween,
         ) {
@@ -1117,7 +1125,7 @@ private fun DesktopNavRail(
                         contentDescription = "Equinox",
                         colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.height(26.dp),
+                        modifier = Modifier.height(24.dp),
                     )
                     Text(
                         text = DesktopBuildInfo.CHANNEL,
@@ -1139,10 +1147,7 @@ private fun DesktopNavRail(
             }
         }
 
-        if (!collapsed) {
-            Spacer(Modifier.height(8.dp))
-            EclipseHorizonRule(modifier = Modifier.padding(horizontal = 4.dp))
-        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
         Spacer(Modifier.height(14.dp))
 
         if (!collapsed) SectionGroupLabel("Discover")
@@ -1190,24 +1195,50 @@ private fun DesktopNavRail(
                 }
             }
             Spacer(Modifier.height(4.dp))
-            LazyColumn(modifier = Modifier.weight(1f)) {
-                items(localPlaylists, key = { it.id }) { pl ->
-                    val plHover = remember { MutableInteractionSource() }
-                    val isPlHovered by plHover.collectIsHoveredAsState()
+            if (localPlaylists.isEmpty()) {
+                val createHover = remember { MutableInteractionSource() }
+                val isCreateHovered by createHover.collectIsHoveredAsState()
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(9.dp))
-                            .background(if (isPlHovered) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color.Transparent)
-                            .hoverable(plHover)
+                            .background(if (isCreateHovered) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color.Transparent)
+                            .hoverable(createHover)
                             .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable { onOpenLocalPlaylist(pl.id) }
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                            .clickable(onClick = onNewPlaylist)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(pl.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            text = "Create playlist",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(modifier = Modifier.weight(1f)) {
+                    items(localPlaylists, key = { it.id }) { pl ->
+                        val plHover = remember { MutableInteractionSource() }
+                        val isPlHovered by plHover.collectIsHoveredAsState()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (isPlHovered) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color.Transparent)
+                                .hoverable(plHover)
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { onOpenLocalPlaylist(pl.id) }
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(pl.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -1374,18 +1405,18 @@ private fun DesktopBottomPlayerBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(82.dp)
+                .height(86.dp)
                 .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left: Artwork + Title + Like
+            // Left: Artwork + Title + Like grouped tightly together (no floating gap)
             Row(
-                modifier = Modifier.weight(0.32f),
+                modifier = Modifier.weight(0.30f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1f, fill = false)
                         .clip(RoundedCornerShape(10.dp))
                         .pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)
                         .clickable(enabled = song != null, onClick = onFullscreen)
@@ -1394,7 +1425,7 @@ private fun DesktopBottomPlayerBar(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(52.dp)
                             .clip(RoundedCornerShape(9.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                         contentAlignment = Alignment.Center,
@@ -1411,7 +1442,7 @@ private fun DesktopBottomPlayerBar(
                         }
                     }
                     Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.widthIn(max = 220.dp)) {
                         Text(
                             text = song?.title ?: "Nothing playing",
                             style = MaterialTheme.typography.titleSmall,
@@ -1419,6 +1450,7 @@ private fun DesktopBottomPlayerBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = song?.artist ?: "Pick any track to listen",
                             style = MaterialTheme.typography.bodySmall,
@@ -1429,6 +1461,7 @@ private fun DesktopBottomPlayerBar(
                     }
                 }
                 if (song != null) {
+                    Spacer(Modifier.width(4.dp))
                     IconButton(
                         onClick = onToggleLike,
                         modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand),
@@ -1445,12 +1478,13 @@ private fun DesktopBottomPlayerBar(
 
             // Center: Transport + ThinSlider Scrubber
             Column(
-                modifier = Modifier.weight(0.38f).padding(horizontal = 12.dp),
+                modifier = Modifier.weight(0.42f).padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     IconButton(onClick = onToggleShuffle, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(
@@ -1465,7 +1499,7 @@ private fun DesktopBottomPlayerBar(
                     }
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .background(if (song != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                             .pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default)
@@ -1479,7 +1513,7 @@ private fun DesktopBottomPlayerBar(
                                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (isPlaying) "Pause" else "Play",
                                 tint = if (song != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(21.dp),
                             )
                         }
                     }
@@ -1496,13 +1530,14 @@ private fun DesktopBottomPlayerBar(
                     }
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(20.dp),
+                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().height(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = formatClock(if (dragging) (dragFraction * durationMs).toLong() else positionMs),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
                         modifier = Modifier.width(38.dp),
                     )
                     ThinSlider(
@@ -1525,12 +1560,13 @@ private fun DesktopBottomPlayerBar(
                         activeColor = MaterialTheme.colorScheme.primary,
                         inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
                         markerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp).pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default),
+                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp).pointerHoverIcon(if (song != null) PointerIcon.Hand else PointerIcon.Default),
                     )
                     Text(
                         text = formatClock(durationMs),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Start,
                         modifier = Modifier.width(38.dp),
                     )
                 }
@@ -1538,8 +1574,8 @@ private fun DesktopBottomPlayerBar(
 
             // Right: Lyrics, Queue, Connect Devices, Volume, Fullscreen
             Row(
-                modifier = Modifier.weight(0.30f),
-                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.weight(0.28f),
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onToggleLyrics, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {

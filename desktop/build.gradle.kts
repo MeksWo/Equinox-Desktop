@@ -78,7 +78,7 @@ compose.desktop {
         jvmArgs += listOf(
             "-Xmx768m",
             "-Dfile.encoding=UTF-8",
-            "-Dskiko.renderApi=OPENGL",
+            "-Dskiko.vsync.enabled=true",
         )
 
         nativeDistributions {
