@@ -1,0 +1,11 @@
+{
+  "rules": {
+    "equi_jam": {
+      "$roomCode": {
+        ".read": "$roomCode.matches(/^EQX-[A-Z0-9]{4,8}$/)",
+        ".write": "$roomCode.matches(/^EQX-[A-Z0-9]{4,8}$/)",
+        ".validate": "newData.hasChildren(['roomCode', 'hostId', 'hostName', 'updatedAtMs']) && newData.child('roomCode').val() == $roomCode && newData.child('hostName').isString() && newData.child('hostName').val().length <= 64"
+      }
+    }
+  }
+}
