@@ -15,6 +15,7 @@ import com.personal.equinox.desktop.data.DesktopLocalLibrary
 import com.personal.equinox.desktop.data.DesktopReleaseAsset
 import com.personal.equinox.desktop.data.DesktopUpdateChecker
 import com.personal.equinox.desktop.playback.DesktopPlayerController
+import com.personal.equinox.desktop.ui.cleanDesktopHeading
 import com.personal.equinox.ui.player.AudioOutputKind
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -246,5 +247,13 @@ class DesktopCoreTest {
             "C:\\Music\\track.flac",
             MpvAudioEngine.normalizePlaybackSource("C:\\Music\\track.flac"),
         )
+    }
+
+    @Test
+    fun cleanDesktopHeadingStripsDecorativeEmojisWhileKeepingMultilingualText() {
+        assertEquals("Rain + Feels", cleanDesktopHeading("Rain + Feels \uD83C\uDF27\uFE0F\uD83C\uDFB6"))
+        assertEquals("Hits Café", cleanDesktopHeading("Hits Café \u2615"))
+        assertEquals("いつも僕は目を閉じては", cleanDesktopHeading("いつも僕は目を閉じては"))
+        assertEquals("PAiNT it BLACK", cleanDesktopHeading("  PAiNT   it   BLACK  "))
     }
 }

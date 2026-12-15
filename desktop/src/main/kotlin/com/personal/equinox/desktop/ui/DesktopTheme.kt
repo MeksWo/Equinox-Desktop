@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.personal.equinox.desktop.data.DesktopColorTheme
 import com.personal.equinox.desktop.data.DesktopFont
 import com.personal.equinox.desktop.data.DesktopThemeMode
+import com.personal.equinox.ui.theme.rememberArtworkPalette
 
 private val MonochromeDarkColors = darkColorScheme(
     primary = Color.White,
@@ -220,6 +222,7 @@ fun EquinoxDesktopTheme(
     themeMode: DesktopThemeMode,
     colorTheme: DesktopColorTheme,
     font: DesktopFont,
+    artworkUrl: String? = null,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
@@ -227,7 +230,7 @@ fun EquinoxDesktopTheme(
         DesktopThemeMode.LIGHT -> false
         DesktopThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val colors = when (colorTheme) {
+    val baseColors = when (colorTheme) {
         DesktopColorTheme.MONOCHROME -> if (darkTheme) MonochromeDarkColors else MonochromeLightColors
         DesktopColorTheme.MIDNIGHT -> if (darkTheme) MidnightDarkColors else MidnightLightColors
         DesktopColorTheme.EMERALD -> if (darkTheme) EmeraldDarkColors else EmeraldLightColors
@@ -235,11 +238,47 @@ fun EquinoxDesktopTheme(
         DesktopColorTheme.NEON -> if (darkTheme) NeonDarkColors else NeonLightColors
         DesktopColorTheme.CRIMSON -> if (darkTheme) CrimsonDarkColors else CrimsonLightColors
     }
+    val typography = if (font == DesktopFont.CLASSIC) ClassicDesktopTypography else EquinoxDesktopTypography
     MaterialTheme(
-        colorScheme = colors,
-        typography = if (font == DesktopFont.CLASSIC) ClassicDesktopTypography else EquinoxDesktopTypography,
-        content = content,
-    )
+        colorScheme = baseColors,
+        typography = typography,
+    ) {
+        // Artwork-First Dynamic Accent (DESIGN.md): on Monochrome, primary follows the active sleeve
+        // with WCAG AA luminance clamping, keeping grayscale sleeves neutral white/black.
+        val palette = rememberArtworkPalette(
+            imageUrl = if (colorTheme == DesktopColorTheme.MONOCHROME) artworkUrl else null,
+            dark = darkTheme,
+        )
+        val effectiveColors = if (colorTheme == DesktopColorTheme.MONOCHROME && !artworkUrl.isNullOrBlank()) {
+            val accent = palette.accent
+            val onAccent = if (accent.luminance() > 0.45f) Color.Black else Color.White
+            baseColors.copy(primary = accent, onPrimary = onAccent)
+        } else {
+            baseColors
+        }
+        MaterialTheme(
+            colorScheme = effectiveColors,
+            typography = typography,
+            content = content,
+        )
+    }
+}
+
+private val emojiStripRegex = Regex(
+    "[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u27BF\\uFE0E\\uFE0F\\u200D\\u20E3]+",
+)
+private val multiSpaceRegex = Regex("\\s{2,}")
+
+/**
+ * Strips decorative Unicode emoji sequences from upstream YouTube Music shelf titles
+ * (e.g. "Rain + Feels 🌧️🎶" -> "Rain + Feels") while preserving all scripts and punctuation.
+ */
+fun cleanDesktopHeading(raw: String): String {
+    val stripped = raw
+        .replace(emojiStripRegex, " ")
+        .replace(multiSpaceRegex, " ")
+        .trim()
+    return stripped.ifEmpty { raw.trim() }
 }
 
 /** Signature Equinox Eclipse Horizon architectural rule (`o ---------`). */

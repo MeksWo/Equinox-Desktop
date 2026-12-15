@@ -403,10 +403,11 @@ private fun ArtistDetailContent(
                 }
                 state.data.sections.forEach { shelf ->
                     if (shelf.items.isNotEmpty()) {
-                        item(key = "artist_shelf_${shelf.title}") {
+                        val cleanTitle = cleanDesktopHeading(shelf.title)
+                        item(key = "artist_shelf_$cleanTitle") {
                             Column(modifier = Modifier.padding(top = 20.dp)) {
                                 Text(
-                                    text = shelf.title,
+                                    text = cleanTitle,
                                     style = MaterialTheme.typography.headlineMedium,
                                     color = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.padding(bottom = 10.dp),
@@ -437,7 +438,7 @@ private fun MoodCategoryContent(
     LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onBackground)
+                Text(cleanDesktopHeading(title), style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onBackground)
             }
             EclipseHorizonRule(modifier = Modifier.widthIn(max = 360.dp))
             Spacer(Modifier.height(16.dp))
@@ -454,10 +455,11 @@ private fun MoodCategoryContent(
             is UiState.Success -> {
                 state.data.forEach { shelf ->
                     if (shelf.items.isNotEmpty()) {
-                        item(key = "mood_${shelf.title}") {
+                        val cleanTitle = cleanDesktopHeading(shelf.title)
+                        item(key = "mood_$cleanTitle") {
                             Column(modifier = Modifier.padding(bottom = 22.dp)) {
                                 Text(
-                                    text = shelf.title,
+                                    text = cleanTitle,
                                     style = MaterialTheme.typography.headlineMedium,
                                     color = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.padding(bottom = 10.dp),
@@ -510,7 +512,7 @@ private fun DetailHeader(
             Spacer(Modifier.width(20.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = title,
+                    text = cleanDesktopHeading(title),
                     style = MaterialTheme.typography.displayLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 2,
@@ -529,29 +531,40 @@ private fun DetailHeader(
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (onPlayAll != null) {
+                        val playHover = remember { MutableInteractionSource() }
+                        val isPlayHovered by playHover.collectIsHoveredAsState()
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isPlayHovered) 0.88f else 1f))
+                                .hoverable(playHover)
+                                .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable(onClick = onPlayAll)
                                 .padding(horizontal = 18.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Play", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
                     if (onShuffle != null) {
+                        val shuffleHover = remember { MutableInteractionSource() }
+                        val isShuffleHovered by shuffleHover.collectIsHoveredAsState()
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .background(
+                                    if (isShuffleHovered) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                )
+                                .hoverable(shuffleHover)
+                                .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable(onClick = onShuffle)
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Rounded.Shuffle, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Shuffle", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                         }
@@ -657,7 +670,7 @@ fun DesktopLocalMusicView(
                                     DesktopSettings.removeLocalFolder(path)
                                     scope.launch { DesktopLocalLibrary.rescan() }
                                 },
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(28.dp).pointerHoverIcon(PointerIcon.Hand),
                             ) {
                                 Icon(Icons.Rounded.Delete, contentDescription = "Remove folder", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                             }
@@ -764,11 +777,11 @@ fun DesktopTrackTableHeader() {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("#", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(30.dp))
+            Text("#", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(30.dp))
             Spacer(Modifier.width(64.dp))
-            Text("TITLE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.58f))
-            Text("ALBUM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.42f))
-            Text("TIME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(50.dp))
+            Text("Title", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.58f))
+            Text("Album", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.42f))
+            Text("Time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(50.dp))
             Spacer(Modifier.width(34.dp))
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
@@ -930,10 +943,15 @@ fun SongActionsDialog(
 
 @Composable
 private fun DialogMenuRow(label: String, onClick: () -> Unit) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
+            .background(if (hovered) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surface)
+            .hoverable(hover)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp),
     ) {
@@ -1045,19 +1063,24 @@ private fun DesktopShelfRow(
     items: List<ShelfItem>,
     onItemClick: (ShelfItem) -> Unit,
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(items, key = { "${it.browseId}_${it.videoId}_${it.title}" }) { item ->
+            val hover = remember { MutableInteractionSource() }
+            val hovered by hover.collectIsHoveredAsState()
             Column(
                 modifier = Modifier
-                    .width(156.dp)
+                    .width(164.dp)
                     .clip(RoundedCornerShape(12.dp))
+                    .background(if (hovered) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else MaterialTheme.colorScheme.background.copy(alpha = 0f))
+                    .hoverable(hover)
+                    .pointerHoverIcon(PointerIcon.Hand)
                     .clickable { onItemClick(item) }
-                    .padding(bottom = 6.dp),
+                    .padding(8.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(156.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(148.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1069,13 +1092,13 @@ private fun DesktopShelfRow(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
+                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text(item.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(cleanDesktopHeading(item.title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 if (item.subtitle.isNotBlank()) {
-                    Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

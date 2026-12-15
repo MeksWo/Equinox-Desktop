@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import coil3.ImageLoader
@@ -43,6 +44,7 @@ import com.personal.equinox.desktop.data.DesktopSettings
 import com.personal.equinox.desktop.data.DesktopThemeMode
 import com.personal.equinox.desktop.playback.DesktopPlayerController
 import com.personal.equinox.desktop.ui.EquinoxDesktopApp
+import com.personal.equinox.desktop.ui.EquinoxDesktopFullscreenHost
 import com.personal.equinox.desktop.ui.WindowsTitleBar
 import com.personal.equinox.ui.player.PlayerBack
 import okio.Path.Companion.toOkioPath
@@ -98,23 +100,13 @@ fun main() {
     application {
         var windowVisible by remember { mutableStateOf(true) }
         var fullscreenMode by remember { mutableStateOf(false) }
-        var prevPlacement by remember { mutableStateOf(WindowPlacement.Floating) }
         var searchActive by remember { mutableStateOf(false) }
         val searchFocus = remember { FocusRequester() }
         val windowState = rememberWindowState(size = DpSize(1360.dp, 840.dp))
 
         fun setFullscreen(enable: Boolean) {
             if (enable == fullscreenMode) return
-            if (enable) {
-                if (windowState.placement != WindowPlacement.Fullscreen) {
-                    prevPlacement = windowState.placement
-                }
-                fullscreenMode = true
-                windowState.placement = WindowPlacement.Fullscreen
-            } else {
-                fullscreenMode = false
-                windowState.placement = if (prevPlacement == WindowPlacement.Fullscreen) WindowPlacement.Floating else prevPlacement
-            }
+            fullscreenMode = enable
         }
 
         if (appIconPainter != null) {
@@ -221,10 +213,71 @@ fun main() {
                     controller = controller,
                     equiConnect = equiConnect,
                     searchFocusRequester = searchFocus,
-                    fullscreenMode = fullscreenMode,
-                    onFullscreenChange = ::setFullscreen,
+                    onEnterFullscreen = { setFullscreen(true) },
                     onSearchActiveChanged = { searchActive = it },
                 )
+            }
+
+            if (fullscreenMode) {
+                val monitorBounds = remember {
+                    val ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+                    ge.defaultScreenDevice.defaultConfiguration.bounds
+                }
+                val fsWindowState = rememberWindowState(
+                    placement = WindowPlacement.Floating,
+                    position = WindowPosition.Absolute(monitorBounds.x.dp, monitorBounds.y.dp),
+                    size = DpSize(monitorBounds.width.dp, monitorBounds.height.dp),
+                )
+                Window(
+                    onCloseRequest = { setFullscreen(false) },
+                    state = fsWindowState,
+                    undecorated = true,
+                    resizable = true,
+                    title = "Equinox Fullscreen",
+                    icon = appIconPainter,
+                    onPreviewKeyEvent = { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@Window false
+                        when {
+                            ev.key == Key.Escape || ev.key == Key.F11 -> {
+                                setFullscreen(false)
+                                true
+                            }
+                            ev.key == Key.Spacebar -> {
+                                smartPlayPause()
+                                true
+                            }
+                            ev.isCtrlPressed && ev.key == Key.DirectionRight -> {
+                                smartNext()
+                                true
+                            }
+                            ev.isCtrlPressed && ev.key == Key.DirectionLeft -> {
+                                smartPrev()
+                                true
+                            }
+                            ev.isCtrlPressed && ev.key == Key.DirectionUp -> {
+                                smartVolumeDelta(0.05f)
+                                true
+                            }
+                            ev.isCtrlPressed && ev.key == Key.DirectionDown -> {
+                                smartVolumeDelta(-0.05f)
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                ) {
+                    LaunchedEffect(Unit) {
+                        val b = window.graphicsConfiguration.device.defaultConfiguration.bounds
+                        window.setBounds(b.x, b.y, b.width, b.height)
+                        window.toFront()
+                        window.requestFocus()
+                    }
+                    EquinoxDesktopFullscreenHost(
+                        controller = controller,
+                        equiConnect = equiConnect,
+                        onExitFullscreen = { setFullscreen(false) },
+                    )
+                }
             }
         }
     }

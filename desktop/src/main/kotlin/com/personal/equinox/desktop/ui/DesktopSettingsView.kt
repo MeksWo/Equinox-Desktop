@@ -3,6 +3,9 @@ package com.personal.equinox.desktop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -142,7 +147,7 @@ fun DesktopSettingsView(
                 Spacer(Modifier.height(22.dp))
 
                 // --- APPEARANCE ---
-                SettingsSectionCard(title = "APPEARANCE") {
+                SettingsSectionCard(title = "Appearance") {
                     Text("Theme Mode", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -227,7 +232,7 @@ fun DesktopSettingsView(
                 Spacer(Modifier.height(18.dp))
 
                 // --- AUDIO & OUTPUT (WASAPI / libmpv) ---
-                SettingsSectionCard(title = "AUDIO & OUTPUT (LIBMPV WASAPI)") {
+                SettingsSectionCard(title = "Audio & output") {
                     Text("Streaming Quality", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,7 +300,7 @@ fun DesktopSettingsView(
                 Spacer(Modifier.height(18.dp))
 
                 // --- 7-BAND EQUALIZER ---
-                SettingsSectionCard(title = "7-BAND PARAMETRIC EQUALIZER") {
+                SettingsSectionCard(title = "Equalizer") {
                     SettingsSwitchRow(
                         title = "Enable Equalizer",
                         subtitle = "Live lavfi shelf and bell EQ matching Equinox Android (${EqLayout.MANUAL_BANDS_HZ.size} bands)",
@@ -375,7 +380,7 @@ fun DesktopSettingsView(
                 Spacer(Modifier.height(18.dp))
 
                 // --- LYRICS ---
-                SettingsSectionCard(title = "LYRICS") {
+                SettingsSectionCard(title = "Lyrics") {
                     SettingsSwitchRow(
                         title = "Synced Lyrics",
                         subtitle = "Fetch word- and line-synced lyrics across Equinox providers",
@@ -409,7 +414,7 @@ fun DesktopSettingsView(
                 Spacer(Modifier.height(18.dp))
 
                 // --- YOUTUBE MUSIC ACCOUNT ---
-                SettingsSectionCard(title = "YOUTUBE MUSIC ACCOUNT") {
+                SettingsSectionCard(title = "YouTube Music account") {
                     if (signedIn) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -489,7 +494,7 @@ fun DesktopSettingsView(
                 Spacer(Modifier.height(18.dp))
 
                 // --- EQUI CONNECT ---
-                SettingsSectionCard(title = "EQUI CONNECT") {
+                SettingsSectionCard(title = "Equi Connect") {
                     SettingsSwitchRow(
                         title = "Discoverable on same Wi-Fi",
                         subtitle = "Sync playback state and switch audio output seamlessly with Equinox Android",
@@ -521,7 +526,7 @@ fun DesktopSettingsView(
                 Spacer(Modifier.height(18.dp))
 
                 // --- SOFTWARE UPDATE & ECOSYSTEM ---
-                SettingsSectionCard(title = "SOFTWARE UPDATE & ECOSYSTEM") {
+                SettingsSectionCard(title = "Updates & companion") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -606,8 +611,8 @@ private fun SettingsSectionCard(
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
         )
         val shape = RoundedCornerShape(16.dp)
@@ -631,11 +636,17 @@ private fun SettingsSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (hovered) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else Color.Transparent)
+            .hoverable(hover)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -662,13 +673,20 @@ internal fun SelectableChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(
-                if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceVariant,
+                when {
+                    selected -> MaterialTheme.colorScheme.primary
+                    hovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                },
             )
+            .hoverable(hover)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
@@ -689,9 +707,12 @@ internal fun ActionButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
     val bg = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        primary -> MaterialTheme.colorScheme.primary
+        primary -> MaterialTheme.colorScheme.primary.copy(alpha = if (hovered) 0.88f else 1f)
+        hovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f)
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
     val fg = when {
@@ -703,6 +724,8 @@ internal fun ActionButton(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
+            .hoverable(hover)
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,

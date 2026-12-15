@@ -3,6 +3,9 @@ package com.personal.equinox.desktop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +27,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.HorizontalDivider
@@ -84,7 +86,6 @@ fun DesktopSidePanel(
     onClearQueue: () -> Unit,
     onSeekMs: (Long) -> Unit,
     onSelectTab: (DesktopRightPanel) -> Unit,
-    onOpenFullscreen: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -106,31 +107,16 @@ fun DesktopSidePanel(
                 PanelTabPill("Queue", activeTab == DesktopRightPanel.QUEUE) { onSelectTab(DesktopRightPanel.QUEUE) }
                 PanelTabPill("Devices", activeTab == DesktopRightPanel.CONNECT) { onSelectTab(DesktopRightPanel.CONNECT) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (effectiveSong != null && activeTab == DesktopRightPanel.LYRICS) {
-                    IconButton(
-                        onClick = onOpenFullscreen,
-                        modifier = Modifier.size(30.dp).pointerHoverIcon(PointerIcon.Hand),
-                    ) {
-                        Icon(
-                            Icons.Rounded.Fullscreen,
-                            contentDescription = "Open fullscreen",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier.size(30.dp).pointerHoverIcon(PointerIcon.Hand),
-                ) {
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = "Close side panel",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.size(30.dp).pointerHoverIcon(PointerIcon.Hand),
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Close side panel",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
@@ -175,10 +161,19 @@ private fun PanelTabPill(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+            .background(
+                when {
+                    selected -> MaterialTheme.colorScheme.surfaceVariant
+                    hovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    else -> Color.Transparent
+                },
+            )
+            .hoverable(hover)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -252,8 +247,10 @@ private fun SideLyricsBody(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Color(0xFF0A0A0F))
-                .padding(horizontal = 8.dp),
+                .padding(10.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF0C0C11))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             when {
                 lyricsUnavailable -> SideEmptyState(
@@ -268,7 +265,7 @@ private fun SideLyricsBody(
                     looking = true,
                     isPlaying = isPlaying,
                     onSeekToLine = onSeekMs,
-                    centerFocus = true,
+                    centerFocus = false,
                     modifier = Modifier.fillMaxSize(),
                 )
                 else -> SyncedLyricsPanel(
@@ -278,7 +275,7 @@ private fun SideLyricsBody(
                     looking = false,
                     isPlaying = isPlaying,
                     onSeekToLine = onSeekMs,
-                    centerFocus = true,
+                    centerFocus = false,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -332,10 +329,19 @@ private fun SideQueueBody(
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
             itemsIndexed(queue, key = { idx, s -> "${s.videoId}_$idx" }) { idx, song ->
                 val isCurrent = idx == queueIndex
+                val rowHover = remember { MutableInteractionSource() }
+                val hovered by rowHover.collectIsHoveredAsState()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (isCurrent) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f) else Color.Transparent)
+                        .background(
+                            when {
+                                isCurrent -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                                hovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                                else -> Color.Transparent
+                            },
+                        )
+                        .hoverable(rowHover)
                         .pointerHoverIcon(PointerIcon.Hand)
                         .clickable { onJumpTo(idx) }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -438,8 +444,8 @@ private fun SideDevicePickerBody(
         item {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "CURRENT DEVICE",
-                style = MaterialTheme.typography.labelSmall,
+                text = "Current device",
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -477,8 +483,8 @@ private fun SideDevicePickerBody(
         item {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "SELECT ANOTHER DEVICE",
-                style = MaterialTheme.typography.labelSmall,
+                text = "Other devices",
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -581,13 +587,18 @@ private fun DeviceChoiceRow(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                when {
+                    selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    hovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                },
             )
             .border(
                 width = 0.75.dp,
@@ -595,6 +606,7 @@ private fun DeviceChoiceRow(
                 else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
                 shape = shape,
             )
+            .hoverable(hover)
             .pointerHoverIcon(if (!selected) PointerIcon.Hand else PointerIcon.Default)
             .clickable(enabled = !selected, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
