@@ -205,52 +205,14 @@ private fun SideLyricsBody(
         return
     }
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (!song.thumbnailUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = song.thumbnailUrl.artworkAt(ROW_ART_PX),
-                        contentDescription = song.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(song.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    text = lyricsSource?.let { "${song.artist} · ${it.name.lowercase()}" } ?: song.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(10.dp)
+                .padding(horizontal = 10.dp, vertical = 10.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFF0C0C11))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             when {
                 lyricsUnavailable -> SideEmptyState(
@@ -265,19 +227,31 @@ private fun SideLyricsBody(
                     looking = true,
                     isPlaying = isPlaying,
                     onSeekToLine = onSeekMs,
-                    centerFocus = false,
+                    centerFocus = true,
                     modifier = Modifier.fillMaxSize(),
                 )
-                else -> SyncedLyricsPanel(
-                    lines = lyrics,
-                    trackKey = song.videoId,
-                    position = controller.position,
-                    looking = false,
-                    isPlaying = isPlaying,
-                    onSeekToLine = onSeekMs,
-                    centerFocus = false,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                else -> Column(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        SyncedLyricsPanel(
+                            lines = lyrics,
+                            trackKey = song.videoId,
+                            position = controller.position,
+                            looking = false,
+                            isPlaying = isPlaying,
+                            onSeekToLine = onSeekMs,
+                            centerFocus = true,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    lyricsSource?.let { src ->
+                        Text(
+                            text = "Lyrics from ${src.name.lowercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFB4B4C0),
+                            modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+                        )
+                    }
+                }
             }
         }
     }

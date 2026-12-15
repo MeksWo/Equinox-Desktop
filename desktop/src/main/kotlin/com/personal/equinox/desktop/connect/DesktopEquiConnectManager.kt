@@ -154,6 +154,8 @@ class DesktopEquiConnectManager(
     }
 
     fun switchToThisPc() {
+        val rs = activeRemoteState.value
+        controller.rememberTrackDuration(rs?.currentTrack?.videoId, rs?.durationMs ?: 0L)
         scope.launch {
             lan.switchOutputToLocal()
                 .onSuccess { DesktopHosts.showToast("Audio switched to this PC") }

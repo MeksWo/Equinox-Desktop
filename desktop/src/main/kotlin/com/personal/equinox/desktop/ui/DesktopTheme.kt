@@ -281,7 +281,7 @@ fun cleanDesktopHeading(raw: String): String {
     return stripped.ifEmpty { raw.trim() }
 }
 
-/** Signature Equinox Eclipse Horizon architectural rule (`o ---------`). */
+/** Subtle tapered accent horizon rule under display page titles. */
 @Composable
 fun EclipseHorizonRule(
     modifier: Modifier = Modifier,
@@ -290,26 +290,22 @@ fun EclipseHorizonRule(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(10.dp),
+            .height(2.dp),
     ) {
-        val r = 3.2.dp.toPx()
         val cy = size.height / 2f
-        drawCircle(
-            color = accent.copy(alpha = 0.85f),
-            radius = r,
-            center = Offset(r + 1.dp.toPx(), cy),
-            style = Stroke(width = 1.4.dp.toPx()),
-        )
-        val startX = r * 2f + 10.dp.toPx()
         drawLine(
             brush = Brush.horizontalGradient(
-                colors = listOf(accent.copy(alpha = 0.42f), Color.Transparent),
-                startX = startX,
+                colors = listOf(
+                    accent.copy(alpha = 0.72f),
+                    accent.copy(alpha = 0.22f),
+                    Color.Transparent,
+                ),
+                startX = 0f,
                 endX = size.width,
             ),
-            start = Offset(startX, cy),
+            start = Offset(0f, cy),
             end = Offset(size.width, cy),
-            strokeWidth = 1.dp.toPx(),
+            strokeWidth = 1.5.dp.toPx(),
             cap = StrokeCap.Round,
         )
     }

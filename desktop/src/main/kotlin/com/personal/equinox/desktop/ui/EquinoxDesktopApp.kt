@@ -92,6 +92,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
@@ -223,7 +228,7 @@ fun EquinoxDesktopApp(
             val est = rs.interpolatedPositionMs()
             remoteClockMs = est
             rs.currentTrack?.toSong()?.let { song ->
-                controller.syncRemoteLyricsAndClock(song, est, rs.isPlaying)
+                controller.syncRemoteLyricsAndClock(song, est, rs.isPlaying, rs.durationMs)
             }
             delay(250L)
         }
@@ -464,6 +469,17 @@ fun EquinoxDesktopApp(
                 onSuccess = { feed ->
                     homeState = UiState.Success(feed.shelves)
                     homeContinuation = feed.continuation
+                    // Auto-fill initial viewport when YouTube Music returns only 1-3 shelves on the first page
+                    val token = feed.continuation
+                    if (feed.shelves.size < 4 && !token.isNullOrBlank()) {
+                        homeLoadingMore = true
+                        YtMusicRepository.moreHome(token).onSuccess { more ->
+                            val existing = (homeState as? UiState.Success)?.data.orEmpty()
+                            homeState = UiState.Success(existing + more.shelves)
+                            homeContinuation = more.continuation
+                        }
+                        homeLoadingMore = false
+                    }
                 },
                 onFailure = { err ->
                     homeState = UiState.Error(err.message ?: "Could not load YouTube Music home")
@@ -903,8 +919,8 @@ fun EquinoxDesktopApp(
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut(),
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 24.dp, bottom = 104.dp),
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 104.dp),
                 ) {
                     toastMessage?.let { msg ->
                         Box(
@@ -973,64 +989,74 @@ private fun DesktopTopBar(
 
         Spacer(Modifier.width(16.dp))
 
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .widthIn(max = 520.dp)
-                .height(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(
-                    width = if (searchFocused) 1.25.dp else 0.75.dp,
-                    color = if (searchFocused) MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(10.dp),
+        Box(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        width = if (searchFocused) 1.25.dp else 0.75.dp,
+                        color = if (searchFocused) MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    tint = if (searchFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
                 )
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Rounded.Search,
-                contentDescription = "Search",
-                tint = if (searchFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(17.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                if (searchQuery.isEmpty()) {
-                    Text(
-                        text = "Search songs, albums, artists... (Ctrl+K)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Spacer(Modifier.width(8.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = "Search songs, albums, artists... (Ctrl+K)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocusRequester)
+                            .onFocusChanged { searchFocused = it.isFocused }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
+                                    onSearchSubmit()
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
                     )
                 }
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(searchFocusRequester)
-                        .onFocusChanged { searchFocused = it.isFocused },
-                )
-            }
-            if (searchQuery.isNotEmpty()) {
-                IconButton(
-                    onClick = { onSearchQueryChange("") },
-                    modifier = Modifier.size(26.dp).pointerHoverIcon(PointerIcon.Hand),
-                ) {
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = "Clear search",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp),
-                    )
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onSearchQueryChange("") },
+                        modifier = Modifier.size(26.dp).pointerHoverIcon(PointerIcon.Hand),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Clear search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1580,14 +1606,13 @@ private fun DesktopBottomPlayerBar(
             }
         }
 
-        // Subtle Artwork-Accent Connect Strip (matches Android EquiConnectBar; high contrast in both dark & light themes)
+        // Restrained Connect status bar (quiet surface with thin accent top hairline)
         if (activeRemoteName != null) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f))
                     .padding(horizontal = 20.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -1616,10 +1641,14 @@ private fun DesktopBottomPlayerBar(
                     text = "Switch to this PC",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.W600,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isSwitchHovered) 0.88f else 1f))
+                        .background(
+                            if (isSwitchHovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                            else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        )
+                        .border(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(7.dp))
                         .hoverable(switchHover)
                         .pointerHoverIcon(PointerIcon.Hand)
                         .clickable(onClick = onSwitchToThisPc)
@@ -1673,7 +1702,7 @@ fun EquinoxDesktopFullscreenHost(
         while (true) {
             val est = rs.interpolatedPositionMs()
             remoteClockMs = est
-            rs.currentTrack?.toSong()?.let { s -> controller.syncRemoteLyricsAndClock(s, est, rs.isPlaying) }
+            rs.currentTrack?.toSong()?.let { s -> controller.syncRemoteLyricsAndClock(s, est, rs.isPlaying, rs.durationMs) }
             delay(250L)
         }
     }

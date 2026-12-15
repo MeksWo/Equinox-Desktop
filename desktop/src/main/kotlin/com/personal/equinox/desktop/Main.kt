@@ -100,13 +100,30 @@ fun main() {
     application {
         var windowVisible by remember { mutableStateOf(true) }
         var fullscreenMode by remember { mutableStateOf(false) }
+        var mainHiddenForFullscreen by remember { mutableStateOf(false) }
+        var fullscreenBounds by remember {
+            val ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+            mutableStateOf(ge.defaultScreenDevice.defaultConfiguration.bounds)
+        }
+        var mainWindowRef by remember { mutableStateOf<java.awt.Window?>(null) }
         var searchActive by remember { mutableStateOf(false) }
         val searchFocus = remember { FocusRequester() }
         val windowState = rememberWindowState(size = DpSize(1360.dp, 840.dp))
 
         fun setFullscreen(enable: Boolean) {
             if (enable == fullscreenMode) return
-            fullscreenMode = enable
+            if (enable) {
+                runCatching {
+                    mainWindowRef?.graphicsConfiguration?.device?.defaultConfiguration?.bounds?.let {
+                        fullscreenBounds = it
+                    }
+                }
+                fullscreenMode = true
+            } else {
+                // Unhide main window BEFORE closing fullscreen so Windows never hands focus to another app behind Equinox
+                mainHiddenForFullscreen = false
+                fullscreenMode = false
+            }
         }
 
         if (appIconPainter != null) {
@@ -132,13 +149,15 @@ fun main() {
         }
 
         if (windowVisible) {
+            val windowTitle = "Equinox (${DesktopBuildInfo.DISPLAY_VERSION})"
             Window(
                 onCloseRequest = {
                     shutdownAll()
                     exitApplication()
                 },
+                visible = !mainHiddenForFullscreen,
                 state = windowState,
-                title = "Equinox (${DesktopBuildInfo.DISPLAY_VERSION})",
+                title = windowTitle,
                 icon = appIconPainter,
                 onPreviewKeyEvent = { ev ->
                     if (ev.type != KeyEventType.KeyDown) return@Window false
@@ -196,18 +215,23 @@ fun main() {
                 },
             ) {
                 window.minimumSize = Dimension(980, 650)
+                mainWindowRef = window
                 val themeMode by DesktopSettings.themeMode.collectAsState()
                 val isDarkTitle = when (themeMode) {
                     DesktopThemeMode.DARK -> true
                     DesktopThemeMode.LIGHT -> false
                     DesktopThemeMode.SYSTEM -> isSystemInDarkTheme()
                 }
-                LaunchedEffect(isDarkTitle) {
-                    WindowsTitleBar.applyTheme(
-                        window = window,
-                        dark = isDarkTitle,
-                        captionColorRgb = if (isDarkTitle) 0x09090D else 0xF6F6F9,
-                    )
+                LaunchedEffect(isDarkTitle, fullscreenMode, mainHiddenForFullscreen) {
+                    if (!fullscreenMode && !mainHiddenForFullscreen) {
+                        WindowsTitleBar.applyTheme(
+                            window = window,
+                            dark = isDarkTitle,
+                            captionColorRgb = if (isDarkTitle) 0x09090D else 0xF6F6F9,
+                        )
+                        window.toFront()
+                        window.requestFocus()
+                    }
                 }
                 EquinoxDesktopApp(
                     controller = controller,
@@ -219,21 +243,21 @@ fun main() {
             }
 
             if (fullscreenMode) {
-                val monitorBounds = remember {
-                    val ge = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
-                    ge.defaultScreenDevice.defaultConfiguration.bounds
-                }
                 val fsWindowState = rememberWindowState(
                     placement = WindowPlacement.Floating,
-                    position = WindowPosition.Absolute(monitorBounds.x.dp, monitorBounds.y.dp),
-                    size = DpSize(monitorBounds.width.dp, monitorBounds.height.dp),
+                    position = WindowPosition.Absolute(fullscreenBounds.x.dp, fullscreenBounds.y.dp),
+                    size = DpSize(fullscreenBounds.width.dp, fullscreenBounds.height.dp),
                 )
                 Window(
-                    onCloseRequest = { setFullscreen(false) },
+                    onCloseRequest = {
+                        shutdownAll()
+                        exitApplication()
+                    },
                     state = fsWindowState,
                     undecorated = true,
                     resizable = true,
-                    title = "Equinox Fullscreen",
+                    alwaysOnTop = false,
+                    title = windowTitle,
                     icon = appIconPainter,
                     onPreviewKeyEvent = { ev ->
                         if (ev.type != KeyEventType.KeyDown) return@Window false
@@ -266,11 +290,20 @@ fun main() {
                         }
                     },
                 ) {
-                    LaunchedEffect(Unit) {
-                        val b = window.graphicsConfiguration.device.defaultConfiguration.bounds
-                        window.setBounds(b.x, b.y, b.width, b.height)
+                    LaunchedEffect(fullscreenBounds) {
+                        window.setBounds(
+                            fullscreenBounds.x,
+                            fullscreenBounds.y,
+                            fullscreenBounds.width,
+                            fullscreenBounds.height,
+                        )
+                        // Brief topmost pulse guarantees foreground Z-order on Windows without staying alwaysOnTop during Alt-Tab
+                        window.isAlwaysOnTop = true
                         window.toFront()
                         window.requestFocus()
+                        kotlinx.coroutines.delay(90L)
+                        window.isAlwaysOnTop = false
+                        mainHiddenForFullscreen = true
                     }
                     EquinoxDesktopFullscreenHost(
                         controller = controller,

@@ -1946,7 +1946,8 @@ internal fun LyricsPanel(
             0
         } else {
             val info = listState.layoutInfo
-            (info.viewportStartOffset + info.viewportEndOffset) / 2 - size / 2
+            val span = info.viewportEndOffset - info.viewportStartOffset
+            info.viewportStartOffset + (span * 0.36f).roundToInt() - size / 2
         }
     }
     // Nothing resets [browsing] off [controlsOpen] any more. It used to, so
@@ -2057,11 +2058,11 @@ internal fun LyricsPanel(
         // be brought to the middle.
         contentPadding = PaddingValues(
             top = if (centered) {
-                with(LocalDensity.current) { viewportHeight.toDp() } * 0.5f
+                with(LocalDensity.current) { viewportHeight.toDp() } * 0.36f
             } else {
                 40.dp - GLOW_ROOM
             },
-            bottom = with(LocalDensity.current) { viewportHeight.toDp() } * 0.8f,
+            bottom = with(LocalDensity.current) { viewportHeight.toDp() } * 0.72f,
             start = PLAYER_GUTTER - GLOW_ROOM,
             end = PLAYER_GUTTER - GLOW_ROOM,
         ),

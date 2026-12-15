@@ -164,9 +164,9 @@ fun DesktopFullscreenPlayer(
             .onPointerEvent(PointerEventType.Move) { pointerActivityTick++ },
     ) {
         // Mathematically guarantees artwork + title + scrubber + transport + volume NEVER clip at 100%-150% DPI
-        val stageWidth = (minOf(maxHeight - 360.dp, maxWidth * 0.28f)).coerceIn(220.dp, 380.dp)
-        val outerHPad = (maxWidth * 0.055f).coerceIn(36.dp, 88.dp)
-        val outerVPad = (maxHeight * 0.065f).coerceIn(48.dp, 72.dp)
+        val stageWidth = minOf(maxHeight - 330.dp, maxWidth * 0.28f).coerceIn(260.dp, 440.dp)
+        val outerHPad = (maxWidth * 0.05f).coerceIn(36.dp, 88.dp)
+        val stageGap = (maxWidth * 0.042f).coerceIn(44.dp, 76.dp)
 
         // Artwork-First live Mesh Gradient backdrop + calibrated obsidian contrast scrim (R-25)
         ArtworkMeshBackdrop(mesh = mesh, modifier = Modifier.fillMaxSize())
@@ -182,20 +182,20 @@ fun DesktopFullscreenPlayer(
                 ),
         )
 
-        // Centered 2-column Cinema Stage
+        // Centered 2-column Cinema Stage (widthIn BEFORE fillMaxWidth so stage centers symmetrically on 1080p/1440p/4K)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = outerHPad, vertical = outerVPad),
+                .padding(start = outerHPad, end = outerHPad, top = 80.dp, bottom = 44.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(
                 modifier = Modifier
+                    .widthIn(max = 1140.dp)
                     .fillMaxWidth()
-                    .widthIn(max = 1240.dp)
                     .fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(64.dp),
+                horizontalArrangement = Arrangement.spacedBy(stageGap),
             ) {
                 // Left Stage: Unified Artwork + Meta + Scrubber + Eclipse Transport + Volume
                 Column(
@@ -417,7 +417,7 @@ fun DesktopFullscreenPlayer(
                                     looking = true,
                                     isPlaying = isPlaying,
                                     onSeekToLine = onSeekMs,
-                                    centerFocus = false,
+                                    centerFocus = true,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                                 else -> Column(modifier = Modifier.fillMaxSize()) {
@@ -429,7 +429,7 @@ fun DesktopFullscreenPlayer(
                                             looking = false,
                                             isPlaying = isPlaying,
                                             onSeekToLine = onSeekMs,
-                                            centerFocus = false,
+                                            centerFocus = true,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }

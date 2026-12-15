@@ -123,7 +123,10 @@ class DesktopPlayerController(
             onShowMessage(msg)
         },
         onMetadataUpdated = { title, artist, durMs ->
-            if (durMs > 0L) _durationMs.value = durMs
+            if (durMs > 0L) {
+                _durationMs.value = durMs
+                _currentSong.value?.videoId?.let { knownDurationsMs[it] = durMs }
+            }
             val cur = _currentSong.value
             if (cur != null && DesktopLocalLibrary.isLocal(cur.videoId)) {
                 val updated = cur.copy(
@@ -160,6 +163,7 @@ class DesktopPlayerController(
                     withContext(Dispatchers.Main) {
                         if (dur > 0L && dur != _durationMs.value) {
                             _durationMs.value = dur
+                            _currentSong.value?.videoId?.let { knownDurationsMs[it] = dur }
                         }
                         if (_isLoading.value && pos > 0L) {
                             _isLoading.value = false
@@ -416,9 +420,17 @@ class DesktopPlayerController(
 
     @Volatile
     private var lastRemoteLyricsVideoId: String? = null
+    private val knownDurationsMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun rememberTrackDuration(videoId: String?, durationMs: Long) {
+        if (!videoId.isNullOrBlank() && durationMs > 0L) {
+            knownDurationsMs[videoId] = durationMs
+        }
+    }
 
     /** Keeps Desktop's lyric clock & lyrics synced while mirroring a remote Equi Connect device. */
-    fun syncRemoteLyricsAndClock(song: Song, positionMs: Long, isPlaying: Boolean) {
+    fun syncRemoteLyricsAndClock(song: Song, positionMs: Long, isPlaying: Boolean, durationMs: Long = 0L) {
+        if (durationMs > 0L) knownDurationsMs[song.videoId] = durationMs
         position.advancing = isPlaying
         position.report(positionMs.coerceAtLeast(0L), System.nanoTime())
         if (lastRemoteLyricsVideoId != song.videoId && _currentSong.value?.videoId != song.videoId) {
@@ -440,7 +452,9 @@ class DesktopPlayerController(
         _currentSong.value = song
         _isLoading.value = true
         _isPlaying.value = playImmediately
-        _durationMs.value = parseDurationText(song.durationText)
+        _durationMs.value = parseDurationText(song.durationText).takeIf { it > 0L }
+            ?: knownDurationsMs[song.videoId]
+            ?: 0L
         _lyrics.value = null
         _lyricsSource.value = null
         _lyricsUnavailable.value = false

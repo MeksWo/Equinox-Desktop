@@ -41,6 +41,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -101,6 +103,18 @@ fun DesktopHomeView(
         if (signedIn && firstName != null) "$base, $firstName" else base
     }
 
+    val shouldAutoLoadMore by remember(listState, hasMore, loadingMore) {
+        derivedStateOf {
+            if (!hasMore || loadingMore) return@derivedStateOf false
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
+            info.totalItemsCount > 2 && lastVisible >= info.totalItemsCount - 2
+        }
+    }
+    LaunchedEffect(shouldAutoLoadMore) {
+        if (shouldAutoLoadMore) onLoadMore()
+    }
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -120,8 +134,8 @@ fun DesktopHomeView(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    EclipseHorizonRule(modifier = Modifier.widthIn(max = 360.dp))
+                    Spacer(Modifier.height(8.dp))
+                    EclipseHorizonRule(modifier = Modifier.widthIn(max = 220.dp))
                 }
                 IconButton(
                     onClick = onRefresh,
