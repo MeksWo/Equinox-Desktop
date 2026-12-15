@@ -20,26 +20,25 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,10 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.personal.equinox.connect.EquiCommand
-import com.personal.equinox.connect.EquiCommandType
 import com.personal.equinox.connect.EquiDevicePlatform
-import com.personal.equinox.connect.EquiJamStatus
 import com.personal.equinox.data.lyrics.LyricLine
 import com.personal.equinox.data.lyrics.LyricsSource
 import com.personal.equinox.data.model.ROW_ART_PX
@@ -62,41 +58,42 @@ import com.personal.equinox.data.model.Song
 import com.personal.equinox.data.model.artworkAt
 import com.personal.equinox.desktop.connect.DesktopEquiConnectManager
 import com.personal.equinox.desktop.data.DesktopRightPanel
+import com.personal.equinox.desktop.data.DesktopSettings
 import com.personal.equinox.desktop.playback.DesktopPlayerController
 import com.personal.equinox.ui.components.SearchPlayingBars
-import com.personal.equinox.ui.icons.EquinoxIcons
 import com.personal.equinox.ui.player.SyncedLyricsPanel
 
 /**
- * Collapsible right-side utility panel (Spotify / Apple Music desktop ergonomics):
- * view live Synced Lyrics, edit Queue, or control Equi Connect devices and Jam rooms
- * without ever leaving your library or search view.
+ * Collapsible right-side utility panel (Lyrics / Queue / Connect to a device).
  */
 @Composable
 fun DesktopSidePanel(
     activeTab: DesktopRightPanel,
     controller: DesktopPlayerController,
     equiConnect: DesktopEquiConnectManager,
-    currentSong: Song?,
-    isPlaying: Boolean,
-    queue: List<Song>,
-    queueIndex: Int,
+    effectiveSong: Song?,
+    effectiveIsPlaying: Boolean,
+    effectiveQueue: List<Song>,
+    effectiveQueueIndex: Int,
+    isRemoteMode: Boolean,
     lyrics: List<LyricLine>?,
     lyricsSource: LyricsSource?,
     lyricsUnavailable: Boolean,
+    onJumpToQueue: (Int) -> Unit,
+    onRemoveFromQueue: (Int) -> Unit,
+    onClearQueue: () -> Unit,
+    onSeekMs: (Long) -> Unit,
     onSelectTab: (DesktopRightPanel) -> Unit,
     onOpenFullscreen: () -> Unit,
-    onOpenEquiConnectHub: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
-            .width(344.dp)
+            .width(340.dp)
             .fillMaxHeight()
             .background(MaterialTheme.colorScheme.surface),
     ) {
-        // Panel Header Tabs
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -105,31 +102,19 @@ fun DesktopSidePanel(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                PanelTabPill(
-                    label = "Lyrics",
-                    selected = activeTab == DesktopRightPanel.LYRICS,
-                    onClick = { onSelectTab(DesktopRightPanel.LYRICS) },
-                )
-                PanelTabPill(
-                    label = "Queue",
-                    selected = activeTab == DesktopRightPanel.QUEUE,
-                    onClick = { onSelectTab(DesktopRightPanel.QUEUE) },
-                )
-                PanelTabPill(
-                    label = "Connect",
-                    selected = activeTab == DesktopRightPanel.CONNECT,
-                    onClick = { onSelectTab(DesktopRightPanel.CONNECT) },
-                )
+                PanelTabPill("Lyrics", activeTab == DesktopRightPanel.LYRICS) { onSelectTab(DesktopRightPanel.LYRICS) }
+                PanelTabPill("Queue", activeTab == DesktopRightPanel.QUEUE) { onSelectTab(DesktopRightPanel.QUEUE) }
+                PanelTabPill("Devices", activeTab == DesktopRightPanel.CONNECT) { onSelectTab(DesktopRightPanel.CONNECT) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (currentSong != null && activeTab == DesktopRightPanel.LYRICS) {
+                if (effectiveSong != null && activeTab == DesktopRightPanel.LYRICS) {
                     IconButton(
                         onClick = onOpenFullscreen,
                         modifier = Modifier.size(30.dp).pointerHoverIcon(PointerIcon.Hand),
                     ) {
                         Icon(
                             Icons.Rounded.Fullscreen,
-                            contentDescription = "Open fullscreen lyrics",
+                            contentDescription = "Open fullscreen",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
@@ -153,26 +138,29 @@ fun DesktopSidePanel(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (activeTab) {
                 DesktopRightPanel.LYRICS -> SideLyricsBody(
-                    song = currentSong,
-                    isPlaying = isPlaying,
+                    song = effectiveSong,
+                    isPlaying = effectiveIsPlaying,
                     controller = controller,
                     lyrics = lyrics,
                     lyricsSource = lyricsSource,
                     lyricsUnavailable = lyricsUnavailable,
+                    onSeekMs = onSeekMs,
                 )
 
                 DesktopRightPanel.QUEUE -> SideQueueBody(
-                    queue = queue,
-                    queueIndex = queueIndex,
-                    isPlaying = isPlaying,
-                    onJumpTo = controller::jumpTo,
-                    onRemove = controller::removeFromQueue,
-                    onClear = controller::clearQueue,
+                    queue = effectiveQueue,
+                    queueIndex = effectiveQueueIndex,
+                    isPlaying = effectiveIsPlaying,
+                    isRemoteMode = isRemoteMode,
+                    onJumpTo = onJumpToQueue,
+                    onRemove = onRemoveFromQueue,
+                    onClear = onClearQueue,
                 )
 
-                DesktopRightPanel.CONNECT -> SideEquiConnectBody(
+                DesktopRightPanel.CONNECT -> SideDevicePickerBody(
                     equiConnect = equiConnect,
-                    onOpenHub = onOpenEquiConnectHub,
+                    localSong = controller.currentSong.value,
+                    localIsPlaying = controller.isPlaying.value,
                 )
 
                 DesktopRightPanel.NONE -> Unit
@@ -212,16 +200,16 @@ private fun SideLyricsBody(
     lyrics: List<LyricLine>?,
     lyricsSource: LyricsSource?,
     lyricsUnavailable: Boolean,
+    onSeekMs: (Long) -> Unit,
 ) {
     if (song == null) {
         SideEmptyState(
             title = "No track playing",
-            subtitle = "Play any song to follow word-synced lyrics right here while you browse.",
+            subtitle = "Play any song on this PC or a connected phone to follow synced lyrics here.",
         )
         return
     }
     Column(modifier = Modifier.fillMaxSize()) {
-        // Track header strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -260,7 +248,6 @@ private fun SideLyricsBody(
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
-        // SyncedLyricsPanel uses high-contrast white lyric typography, so sit it on a deep obsidian stage
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -280,7 +267,7 @@ private fun SideLyricsBody(
                     position = controller.position,
                     looking = true,
                     isPlaying = isPlaying,
-                    onSeekToLine = controller::seekTo,
+                    onSeekToLine = onSeekMs,
                     centerFocus = true,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -290,7 +277,7 @@ private fun SideLyricsBody(
                     position = controller.position,
                     looking = false,
                     isPlaying = isPlaying,
-                    onSeekToLine = controller::seekTo,
+                    onSeekToLine = onSeekMs,
                     centerFocus = true,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -304,6 +291,7 @@ private fun SideQueueBody(
     queue: List<Song>,
     queueIndex: Int,
     isPlaying: Boolean,
+    isRemoteMode: Boolean,
     onJumpTo: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     onClear: () -> Unit,
@@ -328,16 +316,18 @@ private fun SideQueueBody(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
-                text = "Clear",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .clickable(onClick = onClear)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+            if (!isRemoteMode) {
+                Text(
+                    text = "Clear",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onClear)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
         }
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
             itemsIndexed(queue, key = { idx, s -> "${s.videoId}_$idx" }) { idx, song ->
@@ -388,7 +378,7 @@ private fun SideQueueBody(
                     }
                     if (isCurrent && isPlaying) {
                         SearchPlayingBars()
-                    } else {
+                    } else if (!isRemoteMode) {
                         IconButton(
                             onClick = { onRemove(idx) },
                             modifier = Modifier.size(26.dp).pointerHoverIcon(PointerIcon.Hand),
@@ -407,169 +397,244 @@ private fun SideQueueBody(
     }
 }
 
+/**
+ * Clean Spotify-style "Connect to a device" output switcher panel.
+ * Tap any device to move live audio output there immediately while controlling from either device.
+ */
 @Composable
-private fun SideEquiConnectBody(
+private fun SideDevicePickerBody(
     equiConnect: DesktopEquiConnectManager,
-    onOpenHub: () -> Unit,
+    localSong: Song?,
+    localIsPlaying: Boolean,
 ) {
-    val peers by equiConnect.lan.peers.collectAsState()
-    val jamStatus by equiConnect.jam.status.collectAsState()
+    val peers by equiConnect.peers.collectAsState()
+    val activeTargetId by equiConnect.activeTargetPeerId.collectAsState()
+    val remoteState by equiConnect.activeRemoteState.collectAsState()
+    val deviceName by DesktopSettings.deviceName.collectAsState()
+    var showManualIp by remember { mutableStateOf(false) }
+    var manualIp by remember { mutableStateOf("") }
+
+    val thisPcIsActive = activeTargetId == null
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Equi Connect", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    text = "Open Hub",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .pointerHoverIcon(PointerIcon.Hand)
-                        .clickable(onClick = onOpenHub)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-        }
-
-        // Jam Status Summary Card
-        item {
-            val shape = RoundedCornerShape(12.dp)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                    .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), shape)
-                    .padding(12.dp),
-            ) {
-                when (val st = jamStatus) {
-                    is EquiJamStatus.Active -> {
-                        Text(
-                            text = "Jam Active · ${st.room.roomCode}",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = "${st.room.members.size} listening · ${st.shareHint}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        ActionButton(
-                            label = if (st.isHost) "End Jam" else "Leave Jam",
-                            primary = false,
-                            onClick = { equiConnect.jam.leaveJam() },
-                        )
-                    }
-                    EquiJamStatus.Connecting -> {
-                        Text("Connecting to Equi Connect Jam...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    else -> {
-                        Text("Music Jam", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "Listen together in sync on the same Wi-Fi or worldwide.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        ActionButton(label = "Start or Join Jam", primary = true, onClick = onOpenHub)
-                    }
-                }
-            }
-        }
-
-        // Nearby Devices
-        item {
             Text(
-                text = "NEARBY DEVICES (${peers.size})",
+                text = "Connect to a device",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Pick where audio plays. Control playback freely from either your PC or Android.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        // Current / Active Output Device
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "CURRENT DEVICE",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (peers.isEmpty()) {
-            item {
-                Text(
-                    text = "No other Equinox devices detected on this Wi-Fi yet. Open Equinox on your phone or another PC on the same network.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+        item {
+            val activePeer = peers.firstOrNull { it.deviceId == activeTargetId }
+            if (activePeer != null) {
+                DeviceChoiceRow(
+                    title = activePeer.deviceName,
+                    subtitle = remoteState?.currentTrack?.let {
+                        val verb = if (remoteState?.isPlaying == true) "Listening" else "Paused"
+                        "$verb · ${it.title}"
+                    } ?: "Connected on ${activePeer.hostAddress}",
+                    isPhone = activePeer.platform == EquiDevicePlatform.ANDROID,
+                    selected = true,
+                    playing = remoteState?.isPlaying == true,
+                    onClick = {},
+                )
+            } else {
+                DeviceChoiceRow(
+                    title = "This PC ($deviceName)",
+                    subtitle = localSong?.let {
+                        val verb = if (localIsPlaying) "Playing" else "Ready"
+                        "$verb · ${it.title}"
+                    } ?: "Ready on ${equiConnect.lan.localLanIpHint()}",
+                    isPhone = false,
+                    selected = true,
+                    playing = localIsPlaying,
+                    onClick = {},
                 )
             }
-        } else {
-            itemsIndexed(peers, key = { _, p -> p.deviceId }) { _, peer ->
-                val shape = RoundedCornerShape(12.dp)
+        }
+
+        // Other Selectable Devices
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "SELECT ANOTHER DEVICE",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        // If currently controlling a remote peer, offer 1-click "This PC" to bring sound back!
+        if (!thisPcIsActive) {
+            item(key = "switch_to_pc") {
+                DeviceChoiceRow(
+                    title = "This PC ($deviceName)",
+                    subtitle = "Switch audio output to this computer",
+                    isPhone = false,
+                    selected = false,
+                    playing = false,
+                    onClick = { equiConnect.switchToThisPc() },
+                )
+            }
+        }
+
+        val otherPeers = peers.filter { it.deviceId != activeTargetId }
+        if (otherPeers.isEmpty() && thisPcIsActive) {
+            item {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), shape)
-                        .padding(12.dp),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                        .padding(14.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (peer.platform == EquiDevicePlatform.ANDROID) Icons.Rounded.PhoneAndroid else Icons.Rounded.Computer,
-                            contentDescription = peer.platform.name,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(peer.deviceName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                text = peer.beacon.nowPlayingTitle?.let { "$it · ${peer.beacon.nowPlayingArtist.orEmpty()}" } ?: "Idle on ${peer.hostAddress}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { equiConnect.sendToPeer(peer, EquiCommand(EquiCommandType.PLAY_PAUSE)) },
-                            modifier = Modifier.size(30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).pointerHoverIcon(PointerIcon.Hand),
-                        ) {
-                            Icon(
-                                if (peer.beacon.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = "Toggle remote play",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = { equiConnect.sendToPeer(peer, EquiCommand(EquiCommandType.NEXT)) },
-                            modifier = Modifier.size(30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).pointerHoverIcon(PointerIcon.Hand),
-                        ) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = "Remote next", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.primary)
-                                .pointerHoverIcon(PointerIcon.Hand)
-                                .clickable { equiConnect.handoffToPeer(peer) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.SwapHoriz, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Send", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
-                        }
-                    }
+                    Text("No other devices found", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Open Equinox on your Android phone on the same Wi-Fi network (${equiConnect.lan.localLanIpHint()}).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
+        } else {
+            itemsIndexed(otherPeers, key = { _, p -> p.deviceId }) { _, peer ->
+                DeviceChoiceRow(
+                    title = peer.deviceName,
+                    subtitle = peer.activeTitle?.let {
+                        val st = if (peer.isPlaying) "Playing" else "Paused"
+                        "$st · $it"
+                    } ?: "Tap to move audio to ${peer.deviceName}",
+                    isPhone = peer.platform == EquiDevicePlatform.ANDROID,
+                    selected = false,
+                    playing = peer.isPlaying,
+                    onClick = { equiConnect.switchToPeer(peer) },
+                )
+            }
+        }
+
+        // Quiet fallback for strict Wi-Fi routers
+        item {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (showManualIp) "Hide IP connect" else "Router blocking discovery? Connect by IP",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable { showManualIp = !showManualIp }
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
+            )
+            if (showManualIp) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = manualIp,
+                        onValueChange = { manualIp = it },
+                        placeholder = { Text("192.168.100.x") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ActionButton(
+                        label = "Link",
+                        primary = true,
+                        enabled = manualIp.trim().length >= 7,
+                        onClick = { equiConnect.probeHost(manualIp) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceChoiceRow(
+    title: String,
+    subtitle: String,
+    isPhone: Boolean,
+    selected: Boolean,
+    playing: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+            )
+            .border(
+                width = 0.75.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                shape = shape,
+            )
+            .pointerHoverIcon(if (!selected) PointerIcon.Hand else PointerIcon.Default)
+            .clickable(enabled = !selected, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isPhone) Icons.Rounded.PhoneAndroid else Icons.Rounded.Computer,
+                contentDescription = title,
+                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        when {
+            playing -> SearchPlayingBars()
+            selected -> Icon(Icons.Rounded.Check, contentDescription = "Active device", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
         }
     }
 }

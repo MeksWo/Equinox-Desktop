@@ -4,7 +4,7 @@
  * and GitHub release use the "Alpha" channel + build date stamp.
  */
 extra["equinoxDesktopPackageVersion"] = "0.1.0"
-extra["equinoxDesktopBuildStamp"] = "2026.12.14"
+extra["equinoxDesktopBuildStamp"] = "2026.12.15"
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform") version "2.3.20" apply false

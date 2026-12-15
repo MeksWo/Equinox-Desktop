@@ -58,12 +58,12 @@ Equinox Desktop is built specifically for widescreen Windows listening while sta
 
 ## Equi Connect
 
-**Equi Connect** links your Windows PC and Android phone into one listening ecosystem:
+**Equi Connect** links your Windows PC and Android phone into one live listening session on the same Wi-Fi, with no QR code required:
 
-- **Nearby Devices (Same Wi-Fi, Zero QR):** Automatically discovers Equinox Android and Desktop instances on your Wi-Fi network. Control Play/Pause, Next/Previous, and Volume remotely, or click **Send to Device** / **Play Here** to hand off playback at the exact millisecond.
-- **Music Jam (Same Wi-Fi & Worldwide):** Start a room (`EQX-XXXX`) and share the code with friends to listen to the exact same song in real-time sync with a shared queue.
-  - **Same Wi-Fi Jam** works immediately with zero setup.
-  - **Worldwide Jam** connects friends across any network using a free Firebase Realtime Database Spark URL (see [firebase/database.rules.json](firebase/database.rules.json) for ready-to-deploy security rules).
+- **Automatic Detection & Live Mirroring:** Start playing on your phone and Equinox Desktop mirrors the active song, artwork, live progress, queue, and synced lyrics automatically (and vice versa on Android).
+- **Bidirectional Control:** Play, pause, skip, seek, adjust volume, or click any song or playlist from either your PC or your phone to control whichever device is currently playing audio.
+- **1-Click Audio Output Switching:** Open the **Devices** button in the bottom player bar (or click **Switch to this PC** on the active Connect strip) to transfer audio output between Windows and Android at the exact millisecond.
+- **NAT & Strict Router Resilience:** Uses UDP broadcast, IPv4 multicast, and a continuous bidirectional heartbeat mailbox so devices stay synced even across strict routers or emulators (with an optional manual IP fallback).
 
 ---
 

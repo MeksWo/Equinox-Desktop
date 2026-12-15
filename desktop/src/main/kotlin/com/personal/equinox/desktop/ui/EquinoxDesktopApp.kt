@@ -74,6 +74,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,7 +97,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.personal.equinox.connect.EquiJamStatus
+import com.personal.equinox.connect.EquiCommand
+import com.personal.equinox.connect.EquiCommandType
+import com.personal.equinox.connect.toEquiTrack
+import com.personal.equinox.connect.toSong
 import com.personal.equinox.data.LocalPlaylistManager
 import com.personal.equinox.data.YtMusicRepository
 import com.personal.equinox.data.model.BrowseItem
@@ -140,6 +144,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.jetbrains.compose.resources.painterResource
 import java.util.Locale
+import kotlin.math.roundToLong
 
 enum class DesktopTab(val label: String) {
     HOME("For You"),
@@ -148,7 +153,6 @@ enum class DesktopTab(val label: String) {
     SEARCH("Search"),
     LOCAL("Local Music"),
     HISTORY("History"),
-    CONNECT("Equi Connect"),
     SETTINGS("Settings"),
 }
 
@@ -183,24 +187,131 @@ fun EquinoxDesktopApp(
     val updateState by DesktopUpdateChecker.state.collectAsState()
     val toastMessage by DesktopHosts.toastMessage.collectAsState()
 
-    val peers by equiConnect.lan.peers.collectAsState()
-    val jamStatus by equiConnect.jam.status.collectAsState()
+    // Local playback state
+    val localSong by controller.currentSong.collectAsState()
+    val localIsPlaying by controller.isPlaying.collectAsState()
+    val localIsLoading by controller.isLoading.collectAsState()
+    val localDurationMs by controller.durationMs.collectAsState()
+    val localQueue by controller.queue.collectAsState()
+    val localQueueIndex by controller.queueIndex.collectAsState()
+    val localRepeatMode by controller.repeatMode.collectAsState()
+    val localShuffle by controller.shuffleEnabled.collectAsState()
+    val localVolume by DesktopSettings.volume.collectAsState()
+    val outputFormat by controller.outputFormat.collectAsState()
 
-    val currentSong by controller.currentSong.collectAsState()
-    val isPlaying by controller.isPlaying.collectAsState()
-    val isLoading by controller.isLoading.collectAsState()
-    val durationMs by controller.durationMs.collectAsState()
-    val queue by controller.queue.collectAsState()
-    val queueIndex by controller.queueIndex.collectAsState()
-    val repeatMode by controller.repeatMode.collectAsState()
-    val shuffleEnabled by controller.shuffleEnabled.collectAsState()
+    // Equi Connect live state (Spotify-Connect-style active output)
+    val peers by equiConnect.peers.collectAsState()
+    val activeTargetPeerId by equiConnect.activeTargetPeerId.collectAsState()
+    val remoteState by equiConnect.activeRemoteState.collectAsState()
+    val activeRemotePeer = remember(peers, activeTargetPeerId) {
+        peers.firstOrNull { it.deviceId == activeTargetPeerId }
+    }
+    val isRemoteMode = activeRemotePeer != null && remoteState != null
+
+    // Smooth remote clock ticker so the scrubber & lyrics tick smoothly when controlling Phone
+    var remoteClockMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isRemoteMode, remoteState) {
+        val rs = remoteState
+        if (!isRemoteMode || rs == null) {
+            remoteClockMs = 0L
+            return@LaunchedEffect
+        }
+        while (true) {
+            val est = rs.interpolatedPositionMs()
+            remoteClockMs = est
+            rs.currentTrack?.toSong()?.let { song ->
+                controller.syncRemoteLyricsAndClock(song, est, rs.isPlaying)
+            }
+            delay(250L)
+        }
+    }
+
+    // Unified Effective Playback State (Local PC OR Active Remote Device)
+    val effectiveSong: Song? = if (isRemoteMode) remoteState?.currentTrack?.toSong() else localSong
+    val effectiveIsPlaying: Boolean = if (isRemoteMode) remoteState?.isPlaying == true else localIsPlaying
+    val effectiveIsLoading: Boolean = if (isRemoteMode) false else localIsLoading
+    val effectiveDurationMs: Long = if (isRemoteMode) remoteState?.durationMs ?: 0L else localDurationMs
+    val effectivePositionMs: Long = if (isRemoteMode) remoteClockMs else controller.position.positionMs
+    val effectiveQueue: List<Song> = remember(isRemoteMode, remoteState, localQueue) {
+        if (isRemoteMode) remoteState?.queue?.map { it.toSong() }.orEmpty() else localQueue
+    }
+    val effectiveQueueIndex: Int = if (isRemoteMode) remoteState?.queueIndex ?: -1 else localQueueIndex
+    val effectiveRepeatMode: Int = if (isRemoteMode) remoteState?.repeatMode ?: RepeatModes.OFF else localRepeatMode
+    val effectiveShuffle: Boolean = if (isRemoteMode) remoteState?.shuffleEnabled == true else localShuffle
+    val effectiveVolume: Float = if (isRemoteMode) remoteState?.volume ?: 0.85f else localVolume
+
     val lyrics by controller.lyrics.collectAsState()
     val lyricsSource by controller.lyricsSource.collectAsState()
     val lyricsUnavailable by controller.lyricsUnavailable.collectAsState()
     val likedIds by controller.likedIds.collectAsState()
     val history by controller.history.collectAsState()
-    val outputFormat by controller.outputFormat.collectAsState()
-    val volume by DesktopSettings.volume.collectAsState()
+
+    // Unified Playback Actions (Transparently route to Local PC OR Active Remote Phone!)
+    fun playTracks(songs: List<Song>, startIndex: Int = 0, sourceLabel: String? = null) {
+        if (songs.isEmpty()) return
+        if (isRemoteMode) {
+            equiConnect.playSongsOnActiveRemote(songs, startIndex)
+        } else {
+            controller.play(songs, startIndex, sourceLabel)
+        }
+    }
+
+    fun dispatchPlayPause() {
+        if (isRemoteMode) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.PLAY_PAUSE))
+        else controller.togglePlayPause()
+    }
+
+    fun dispatchNext() {
+        if (isRemoteMode) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.NEXT))
+        else controller.next()
+    }
+
+    fun dispatchPrevious() {
+        if (isRemoteMode) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.PREVIOUS))
+        else controller.previous()
+    }
+
+    fun dispatchSeekMs(ms: Long) {
+        if (isRemoteMode) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.SEEK, positionMs = ms.coerceAtLeast(0L)))
+        else controller.seekTo(ms)
+    }
+
+    fun dispatchSeekFraction(fraction: Float) {
+        val dur = effectiveDurationMs
+        if (dur <= 0L) return
+        dispatchSeekMs((fraction.coerceIn(0f, 1f) * dur).roundToLong())
+    }
+
+    fun dispatchVolume(level: Float) {
+        val v = level.coerceIn(0f, 1f)
+        if (isRemoteMode) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.SET_VOLUME, volume = v))
+        else controller.setVolume(v)
+    }
+
+    fun dispatchShuffle() {
+        if (isRemoteMode) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.TOGGLE_SHUFFLE))
+        else controller.toggleShuffle()
+    }
+
+    fun dispatchRepeat() {
+        if (isRemoteMode) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.CYCLE_REPEAT))
+        else controller.cycleRepeat()
+    }
+
+    fun dispatchJumpToQueue(index: Int) {
+        if (isRemoteMode) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.JUMP_TO, queueIndex = index))
+        else controller.jumpTo(index)
+    }
+
+    fun dispatchPlayNext(song: Song) {
+        if (isRemoteMode) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.PLAY_NEXT, track = song.toEquiTrack()))
+        else controller.playNext(song)
+    }
+
+    fun dispatchAddToQueue(song: Song) {
+        if (isRemoteMode) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.ADD_TO_QUEUE, track = song.toEquiTrack()))
+        else controller.addToQueue(song)
+    }
 
     // --- Browser-style Back/Forward Navigation Stack ---
     var navHistory by remember { mutableStateOf(listOf(NavEntry(DesktopTab.HOME))) }
@@ -307,7 +418,7 @@ fun EquinoxDesktopApp(
                     thumbnailUrl = item.thumbnailUrl,
                     isVideo = item.isVideo,
                 )
-                controller.play(listOf(song), 0, sourceLabel = shelfTitle.ifBlank { null })
+                playTracks(listOf(song), 0, sourceLabel = shelfTitle.ifBlank { null })
             }
             !bid.isNullOrBlank() && bid.startsWith("local:") -> navigateTo(NavEntry(DesktopTab.LOCAL))
             !bid.isNullOrBlank() && bid.startsWith("lp_") -> navigateTo(NavEntry(activeTab, DetailTarget.LocalPlaylistTarget(bid)))
@@ -397,7 +508,7 @@ fun EquinoxDesktopApp(
     }
 
     LaunchedEffect(searchQuery, activeTab) {
-        onSearchActiveChanged(searchQuery.isNotBlank() || activeTab == DesktopTab.SEARCH || activeTab == DesktopTab.CONNECT || activeTab == DesktopTab.SETTINGS)
+        onSearchActiveChanged(searchQuery.isNotBlank() || activeTab == DesktopTab.SEARCH || activeTab == DesktopTab.SETTINGS)
         val q = searchQuery.trim()
         if (q.length < 2) {
             searchSuggestions = emptyList()
@@ -423,10 +534,8 @@ fun EquinoxDesktopApp(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background),
             ) {
-                // --- 3-COLUMN DESKTOP WORKSPACE + BOTTOM TRANSPORT BAR ---
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        // 1. Left Collapsible Navigation Rail
                         DesktopNavRail(
                             collapsed = sidebarCollapsed,
                             activeTab = activeTab,
@@ -435,8 +544,6 @@ fun EquinoxDesktopApp(
                             accountName = account?.name,
                             localTrackCount = localSongs.size,
                             localPlaylists = localPlaylists,
-                            peerCount = peers.size,
-                            jamActive = jamStatus is EquiJamStatus.Active,
                             updateAvailable = updateState is DesktopUpdateState.Available,
                             onToggleCollapse = { DesktopSettings.setSidebarCollapsed(!sidebarCollapsed) },
                             onSelectTab = { tab -> navigateTo(NavEntry(tab)) },
@@ -447,16 +554,13 @@ fun EquinoxDesktopApp(
 
                         VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 
-                        // 2. Center Top Toolbar + Main Content Stage
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             DesktopTopBar(
                                 canGoBack = navCursor > 0,
                                 canGoForward = navCursor < navHistory.lastIndex,
                                 searchQuery = searchQuery,
                                 searchFocusRequester = searchFocusRequester,
-                                peerCount = peers.size,
-                                jamStatus = jamStatus,
-                                hasActiveTrack = currentSong != null,
+                                hasActiveTrack = effectiveSong != null,
                                 onBack = ::goBack,
                                 onForward = ::goForward,
                                 onSearchQueryChange = { q ->
@@ -466,8 +570,7 @@ fun EquinoxDesktopApp(
                                     }
                                 },
                                 onSearchSubmit = { runSearch() },
-                                onOpenConnect = { navigateTo(NavEntry(DesktopTab.CONNECT)) },
-                                onEnterFullscreen = { if (currentSong != null) onFullscreenChange(true) },
+                                onEnterFullscreen = { if (effectiveSong != null) onFullscreenChange(true) },
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 
@@ -476,10 +579,10 @@ fun EquinoxDesktopApp(
                                 if (activeDetail != null) {
                                     DesktopDetailView(
                                         target = activeDetail,
-                                        currentSong = currentSong,
-                                        isPlaying = isPlaying,
+                                        currentSong = effectiveSong,
+                                        isPlaying = effectiveIsPlaying,
                                         onBack = ::goBack,
-                                        onPlaySongs = { list, idx, src -> controller.play(list, idx, src) },
+                                        onPlaySongs = { list, idx, src -> playTracks(list, idx, src) },
                                         onSongMenu = { activeSongMenu = it },
                                         onOpenShelfItem = { openShelfItem(it) },
                                         contentPadding = pagePadding,
@@ -489,8 +592,8 @@ fun EquinoxDesktopApp(
                                         DesktopTab.HOME -> DesktopHomeView(
                                             state = homeState,
                                             listState = homeListState,
-                                            currentSong = currentSong,
-                                            isPlaying = isPlaying,
+                                            currentSong = effectiveSong,
+                                            isPlaying = effectiveIsPlaying,
                                             signedIn = signedIn,
                                             accountName = account?.name,
                                             loadingMore = homeLoadingMore,
@@ -593,8 +696,8 @@ fun EquinoxDesktopApp(
                                                 query = searchQuery,
                                                 onQueryChange = { searchQuery = it },
                                                 filter = searchFilter,
-                                                currentSong = currentSong,
-                                                isPlaying = isPlaying,
+                                                currentSong = effectiveSong,
+                                                isPlaying = effectiveIsPlaying,
                                                 onFilterChange = { f ->
                                                     searchFilter = f
                                                     if (searchQuery.isNotBlank()) runSearch(searchQuery, f)
@@ -630,12 +733,12 @@ fun EquinoxDesktopApp(
                                                             ),
                                                         )
                                                     }
-                                                    controller.play(songs, idx, sourceLabel = "Search")
+                                                    playTracks(songs, idx, sourceLabel = "Search")
                                                 },
                                                 onSongLongPress = { activeSongMenu = it },
-                                                onSongSwipe = { controller.playNext(it) },
-                                                onTopResultPlay = { controller.play(listOf(it), 0, sourceLabel = "Search") },
-                                                onTopResultPlaylist = { controller.play(listOf(it), 0, sourceLabel = "Search") },
+                                                onSongSwipe = { dispatchPlayNext(it) },
+                                                onTopResultPlay = { playTracks(listOf(it), 0, sourceLabel = "Search") },
+                                                onTopResultPlaylist = { playTracks(listOf(it), 0, sourceLabel = "Search") },
                                                 onBrowseClick = ::openBrowseItem,
                                                 history = searchHistory,
                                                 suggestions = searchSuggestions,
@@ -647,7 +750,7 @@ fun EquinoxDesktopApp(
                                                 },
                                                 onHistoryClick = { ent ->
                                                     when (ent.entityType) {
-                                                        EntityType.TRACK -> controller.play(
+                                                        EntityType.TRACK -> playTracks(
                                                             listOf(Song(ent.id, ent.title, ent.subtitle.removePrefix("Song · "), ent.artworkUrl)),
                                                             0,
                                                         )
@@ -665,24 +768,23 @@ fun EquinoxDesktopApp(
                                         }
 
                                         DesktopTab.LOCAL -> DesktopLocalMusicView(
-                                            currentSong = currentSong,
-                                            isPlaying = isPlaying,
-                                            onPlaySongs = { list, idx, src -> controller.play(list, idx, src) },
+                                            currentSong = effectiveSong,
+                                            isPlaying = effectiveIsPlaying,
+                                            onPlaySongs = { list, idx, src ->
+                                                // Local PC files always play on this PC
+                                                if (isRemoteMode) equiConnect.switchToThisPc()
+                                                controller.play(list, idx, src)
+                                            },
                                             onSongMenu = { activeSongMenu = it },
                                             contentPadding = pagePadding,
                                         )
 
                                         DesktopTab.HISTORY -> DesktopHistoryView(
                                             history = history,
-                                            currentSong = currentSong,
-                                            isPlaying = isPlaying,
-                                            onPlaySongs = { list, idx, src -> controller.play(list, idx, src) },
+                                            currentSong = effectiveSong,
+                                            isPlaying = effectiveIsPlaying,
+                                            onPlaySongs = { list, idx, src -> playTracks(list, idx, src) },
                                             onSongMenu = { activeSongMenu = it },
-                                            contentPadding = pagePadding,
-                                        )
-
-                                        DesktopTab.CONNECT -> EquiConnectView(
-                                            equiConnect = equiConnect,
                                             contentPadding = pagePadding,
                                         )
 
@@ -697,52 +799,65 @@ fun EquinoxDesktopApp(
                             }
                         }
 
-                        // 3. Right Collapsible Side Panel (Lyrics / Queue / Equi Connect)
+                        // Right Collapsible Side Panel (Lyrics / Queue / Devices)
                         if (rightPanel != DesktopRightPanel.NONE) {
                             VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
                             DesktopSidePanel(
                                 activeTab = rightPanel,
                                 controller = controller,
                                 equiConnect = equiConnect,
-                                currentSong = currentSong,
-                                isPlaying = isPlaying,
-                                queue = queue,
-                                queueIndex = queueIndex,
+                                effectiveSong = effectiveSong,
+                                effectiveIsPlaying = effectiveIsPlaying,
+                                effectiveQueue = effectiveQueue,
+                                effectiveQueueIndex = effectiveQueueIndex,
+                                isRemoteMode = isRemoteMode,
                                 lyrics = lyrics,
                                 lyricsSource = lyricsSource,
                                 lyricsUnavailable = lyricsUnavailable,
+                                onJumpToQueue = ::dispatchJumpToQueue,
+                                onRemoveFromQueue = controller::removeFromQueue,
+                                onClearQueue = controller::clearQueue,
+                                onSeekMs = ::dispatchSeekMs,
                                 onSelectTab = { DesktopSettings.setRightPanel(it) },
-                                onOpenFullscreen = { if (currentSong != null) onFullscreenChange(true) },
-                                onOpenEquiConnectHub = { navigateTo(NavEntry(DesktopTab.CONNECT)) },
+                                onOpenFullscreen = { if (effectiveSong != null) onFullscreenChange(true) },
                                 onClose = { DesktopSettings.setRightPanel(DesktopRightPanel.NONE) },
                             )
                         }
                     }
 
-                    // Bottom Desktop Transport Bar
+                    // Bottom Desktop Transport Bar + Spotify-style Active Connect Strip
                     DesktopBottomPlayerBar(
-                        song = currentSong,
-                        isPlaying = isPlaying,
-                        isLoading = isLoading,
-                        isLiked = currentSong?.videoId in likedIds,
-                        controller = controller,
-                        durationMs = durationMs,
-                        shuffleEnabled = shuffleEnabled,
-                        repeatMode = repeatMode,
-                        volume = volume,
-                        formatSummary = outputFormat.summary,
+                        song = effectiveSong,
+                        isPlaying = effectiveIsPlaying,
+                        isLoading = effectiveIsLoading,
+                        isLiked = effectiveSong?.videoId in likedIds,
+                        positionMs = effectivePositionMs,
+                        durationMs = effectiveDurationMs,
+                        shuffleEnabled = effectiveShuffle,
+                        repeatMode = effectiveRepeatMode,
+                        volume = effectiveVolume,
+                        formatSummary = if (isRemoteMode) "" else outputFormat.summary,
+                        activeRemoteName = activeRemotePeer?.deviceName,
+                        peerCount = peers.size,
                         rightPanel = rightPanel,
-                        connectBadgeCount = peers.size + (if (jamStatus is EquiJamStatus.Active) 1 else 0),
-                        onToggleLike = { currentSong?.let(controller::toggleLike) },
+                        onPlayPause = ::dispatchPlayPause,
+                        onNext = ::dispatchNext,
+                        onPrevious = ::dispatchPrevious,
+                        onSeekFraction = ::dispatchSeekFraction,
+                        onVolumeChange = ::dispatchVolume,
+                        onToggleShuffle = ::dispatchShuffle,
+                        onCycleRepeat = ::dispatchRepeat,
+                        onToggleLike = { effectiveSong?.let(controller::toggleLike) },
                         onToggleLyrics = { DesktopSettings.toggleRightPanel(DesktopRightPanel.LYRICS) },
                         onToggleQueue = { DesktopSettings.toggleRightPanel(DesktopRightPanel.QUEUE) },
                         onToggleConnect = { DesktopSettings.toggleRightPanel(DesktopRightPanel.CONNECT) },
-                        onFullscreen = { if (currentSong != null) onFullscreenChange(true) },
+                        onSwitchToThisPc = { equiConnect.switchToThisPc() },
+                        onFullscreen = { if (effectiveSong != null) onFullscreenChange(true) },
                     )
                 }
 
-                // --- CINEMATIC FULLSCREEN STAGE (F11 / Fullscreen button) ---
-                val playingTrack = currentSong
+                // Cinematic Fullscreen Mode (F11 / Fullscreen button)
+                val playingTrack = effectiveSong
                 AnimatedVisibility(
                     visible = fullscreenMode && playingTrack != null,
                     enter = fadeIn(),
@@ -752,20 +867,30 @@ fun EquinoxDesktopApp(
                     if (playingTrack != null) {
                         DesktopFullscreenPlayer(
                             song = playingTrack,
-                            isPlaying = isPlaying,
-                            isLoading = isLoading,
+                            isPlaying = effectiveIsPlaying,
+                            isLoading = effectiveIsLoading,
                             isLiked = playingTrack.videoId in likedIds,
                             controller = controller,
-                            durationMs = durationMs,
-                            queue = queue,
-                            queueIndex = queueIndex,
-                            shuffleEnabled = shuffleEnabled,
-                            repeatMode = repeatMode,
-                            volume = volume,
-                            formatSummary = outputFormat.summary,
+                            positionMs = effectivePositionMs,
+                            durationMs = effectiveDurationMs,
+                            queue = effectiveQueue,
+                            queueIndex = effectiveQueueIndex,
+                            shuffleEnabled = effectiveShuffle,
+                            repeatMode = effectiveRepeatMode,
+                            volume = effectiveVolume,
+                            formatSummary = activeRemotePeer?.let { "Listening on ${it.deviceName}" } ?: outputFormat.summary,
                             lyrics = lyrics,
                             lyricsSource = lyricsSource,
                             lyricsUnavailable = lyricsUnavailable,
+                            onPlayPause = ::dispatchPlayPause,
+                            onNext = ::dispatchNext,
+                            onPrevious = ::dispatchPrevious,
+                            onSeekMs = ::dispatchSeekMs,
+                            onSeekFraction = ::dispatchSeekFraction,
+                            onVolumeChange = ::dispatchVolume,
+                            onToggleShuffle = ::dispatchShuffle,
+                            onCycleRepeat = ::dispatchRepeat,
+                            onJumpTo = ::dispatchJumpToQueue,
                             onToggleLike = { controller.toggleLike(playingTrack) },
                             onExitFullscreen = { onFullscreenChange(false) },
                         )
@@ -779,8 +904,8 @@ fun EquinoxDesktopApp(
                         isLiked = song.videoId in likedIds,
                         localPlaylists = localPlaylists,
                         onDismiss = { activeSongMenu = null },
-                        onPlayNext = { controller.playNext(song) },
-                        onAddToQueue = { controller.addToQueue(song) },
+                        onPlayNext = { dispatchPlayNext(song) },
+                        onAddToQueue = { dispatchAddToQueue(song) },
                         onToggleLike = { controller.toggleLike(song) },
                         onAddToLocalPlaylist = { plId -> LocalPlaylistManager.addSongs(plId, listOf(song)) },
                         onOpenAlbum = { albumId ->
@@ -811,14 +936,13 @@ fun EquinoxDesktopApp(
                     )
                 }
 
-                // Non-blocking Toast Pill
                 AnimatedVisibility(
                     visible = toastMessage != null,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut(),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 24.dp, bottom = 96.dp),
+                        .padding(end = 24.dp, bottom = 104.dp),
                 ) {
                     toastMessage?.let { msg ->
                         Box(
@@ -843,14 +967,11 @@ private fun DesktopTopBar(
     canGoForward: Boolean,
     searchQuery: String,
     searchFocusRequester: FocusRequester,
-    peerCount: Int,
-    jamStatus: EquiJamStatus,
     hasActiveTrack: Boolean,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
-    onOpenConnect: () -> Unit,
     onEnterFullscreen: () -> Unit,
 ) {
     Row(
@@ -861,7 +982,6 @@ private fun DesktopTopBar(
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Back / Forward History Controls
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             IconButton(
                 onClick = onBack,
@@ -891,11 +1011,10 @@ private fun DesktopTopBar(
 
         Spacer(Modifier.width(16.dp))
 
-        // Centered Desktop Search Bar (Ctrl+K)
         Row(
             modifier = Modifier
                 .weight(1f)
-                .widthIn(max = 460.dp)
+                .widthIn(max = 480.dp)
                 .clip(RoundedCornerShape(11.dp))
                 .background(MaterialTheme.colorScheme.surface)
                 .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
@@ -929,43 +1048,7 @@ private fun DesktopTopBar(
             }
         }
 
-        Spacer(Modifier.width(16.dp))
-
-        // Right Toolbar Controls: Equi Connect live status + Fullscreen trigger
-        val connectLabel = when (val st = jamStatus) {
-            is EquiJamStatus.Active -> "Jam · ${st.room.roomCode}"
-            else -> if (peerCount > 0) "Equi Connect ($peerCount)" else "Equi Connect"
-        }
-        val connectHighlighted = jamStatus is EquiJamStatus.Active || peerCount > 0
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (connectHighlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
-                .border(
-                    0.75.dp,
-                    if (connectHighlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                    RoundedCornerShape(10.dp),
-                )
-                .pointerHoverIcon(PointerIcon.Hand)
-                .clickable(onClick = onOpenConnect)
-                .padding(horizontal = 11.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Rounded.Devices,
-                contentDescription = "Equi Connect",
-                tint = if (connectHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = connectLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (connectHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
-        }
-
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(12.dp))
         IconButton(
             onClick = onEnterFullscreen,
             enabled = hasActiveTrack,
@@ -1009,8 +1092,6 @@ private fun DesktopNavRail(
     accountName: String?,
     localTrackCount: Int,
     localPlaylists: List<com.personal.equinox.data.model.LocalPlaylist>,
-    peerCount: Int,
-    jamActive: Boolean,
     updateAvailable: Boolean,
     onToggleCollapse: () -> Unit,
     onSelectTab: (DesktopTab) -> Unit,
@@ -1020,12 +1101,11 @@ private fun DesktopNavRail(
 ) {
     Column(
         modifier = Modifier
-            .width(if (collapsed) 72.dp else 236.dp)
+            .width(if (collapsed) 72.dp else 232.dp)
             .fillMaxHeight()
             .background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = if (collapsed) 10.dp else 14.dp, vertical = 16.dp),
     ) {
-        // Brand wordmark + Collapse button
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = if (collapsed) 0.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1080,19 +1160,6 @@ private fun DesktopNavRail(
             collapsed = collapsed,
         ) { onSelectTab(DesktopTab.LOCAL) }
         SidebarNavItem("History", Icons.Rounded.History, !hasDetail && activeTab == DesktopTab.HISTORY, collapsed) { onSelectTab(DesktopTab.HISTORY) }
-
-        Spacer(Modifier.height(10.dp))
-        if (!collapsed) SectionGroupLabel("CONNECT & APP")
-        SidebarNavItem(
-            label = when {
-                jamActive -> "Equi Connect · Live"
-                peerCount > 0 -> "Equi Connect ($peerCount)"
-                else -> "Equi Connect"
-            },
-            icon = Icons.Rounded.Devices,
-            selected = !hasDetail && activeTab == DesktopTab.CONNECT,
-            collapsed = collapsed,
-        ) { onSelectTab(DesktopTab.CONNECT) }
         SidebarNavItem(
             label = if (updateAvailable) "Settings · Update" else "Settings",
             icon = Icons.Rounded.Settings,
@@ -1140,7 +1207,6 @@ private fun DesktopNavRail(
             Spacer(Modifier.weight(1f))
         }
 
-        // Bottom: Companion Android Repo link + Account status
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
         Spacer(Modifier.height(8.dp))
         SidebarNavItem("Android APK", Icons.Rounded.PhoneAndroid, false, collapsed, onClick = onOpenAndroidRepo)
@@ -1237,26 +1303,34 @@ private fun DesktopBottomPlayerBar(
     isPlaying: Boolean,
     isLoading: Boolean,
     isLiked: Boolean,
-    controller: DesktopPlayerController,
+    positionMs: Long,
     durationMs: Long,
     shuffleEnabled: Boolean,
     repeatMode: Int,
     volume: Float,
     formatSummary: String,
+    activeRemoteName: String?,
+    peerCount: Int,
     rightPanel: DesktopRightPanel,
-    connectBadgeCount: Int,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeekFraction: (Float) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleLyrics: () -> Unit,
     onToggleQueue: () -> Unit,
     onToggleConnect: () -> Unit,
+    onSwitchToThisPc: () -> Unit,
     onFullscreen: () -> Unit,
 ) {
-    val posMs = controller.position.positionMs
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf(0f) }
     val progress = when {
         dragging -> dragFraction
-        durationMs > 0L -> (posMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        durationMs > 0L -> (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
         else -> 0f
     }
 
@@ -1351,7 +1425,7 @@ private fun DesktopBottomPlayerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    IconButton(onClick = controller::toggleShuffle, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
+                    IconButton(onClick = onToggleShuffle, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(
                             Icons.Rounded.Shuffle,
                             contentDescription = "Shuffle",
@@ -1359,7 +1433,7 @@ private fun DesktopBottomPlayerBar(
                             modifier = Modifier.size(17.dp),
                         )
                     }
-                    IconButton(onClick = controller::previous, enabled = song != null, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
+                    IconButton(onClick = onPrevious, enabled = song != null, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
                     }
                     Box(
@@ -1368,7 +1442,7 @@ private fun DesktopBottomPlayerBar(
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary)
                             .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable(enabled = song != null, onClick = controller::togglePlayPause),
+                            .clickable(enabled = song != null, onClick = onPlayPause),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (isLoading) {
@@ -1382,10 +1456,10 @@ private fun DesktopBottomPlayerBar(
                             )
                         }
                     }
-                    IconButton(onClick = controller::next, enabled = song != null, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
+                    IconButton(onClick = onNext, enabled = song != null, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
                     }
-                    IconButton(onClick = controller::cycleRepeat, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
+                    IconButton(onClick = onCycleRepeat, modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(
                             imageVector = if (repeatMode == RepeatModes.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                             contentDescription = "Repeat",
@@ -1399,7 +1473,7 @@ private fun DesktopBottomPlayerBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = formatClock(if (dragging) (dragFraction * durationMs).toLong() else posMs),
+                        text = formatClock(if (dragging) (dragFraction * durationMs).toLong() else positionMs),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.width(38.dp),
@@ -1414,7 +1488,7 @@ private fun DesktopBottomPlayerBar(
                         },
                         onValueChangeFinished = {
                             if (dragging) {
-                                controller.seekFraction(dragFraction)
+                                onSeekFraction(dragFraction)
                                 dragging = false
                             }
                         },
@@ -1435,7 +1509,7 @@ private fun DesktopBottomPlayerBar(
                 }
             }
 
-            // Right: Side Panel Toggles (Lyrics / Queue / Connect) + Volume + Fullscreen
+            // Right: Lyrics, Queue, Connect Devices, Volume, Fullscreen
             Row(
                 modifier = Modifier.weight(0.30f),
                 horizontalArrangement = Arrangement.End,
@@ -1444,7 +1518,7 @@ private fun DesktopBottomPlayerBar(
                 IconButton(onClick = onToggleLyrics, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
                     Icon(
                         EquinoxIcons.LyricsQuote,
-                        contentDescription = "Toggle lyrics panel",
+                        contentDescription = "Lyrics",
                         tint = if (rightPanel == DesktopRightPanel.LYRICS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
@@ -1452,7 +1526,7 @@ private fun DesktopBottomPlayerBar(
                 IconButton(onClick = onToggleQueue, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
                     Icon(
                         Icons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = "Toggle queue panel",
+                        contentDescription = "Queue",
                         tint = if (rightPanel == DesktopRightPanel.QUEUE) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
@@ -1460,13 +1534,17 @@ private fun DesktopBottomPlayerBar(
                 IconButton(onClick = onToggleConnect, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
                     Icon(
                         Icons.Rounded.Devices,
-                        contentDescription = "Toggle Equi Connect panel",
-                        tint = if (rightPanel == DesktopRightPanel.CONNECT || connectBadgeCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentDescription = "Connect to a device",
+                        tint = if (rightPanel == DesktopRightPanel.CONNECT || activeRemoteName != null || peerCount > 0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         modifier = Modifier.size(18.dp),
                     )
                 }
                 IconButton(
-                    onClick = { controller.setVolume(if (volume > 0.01f) 0f else 0.85f) },
+                    onClick = { onVolumeChange(if (volume > 0.01f) 0f else 0.85f) },
                     modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand),
                 ) {
                     Icon(
@@ -1482,7 +1560,7 @@ private fun DesktopBottomPlayerBar(
                 }
                 ThinSlider(
                     value = volume,
-                    onValueChange = controller::setVolume,
+                    onValueChange = onVolumeChange,
                     idleHeight = 4.dp,
                     activeHeight = 7.dp,
                     activeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
@@ -1498,6 +1576,49 @@ private fun DesktopBottomPlayerBar(
                         modifier = Modifier.size(21.dp),
                     )
                 }
+            }
+        }
+
+        // Spotify-Connect-style active output strip (shown ONLY when audio is playing on a connected remote device)
+        if (activeRemoteName != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 20.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onToggleConnect),
+                ) {
+                    Icon(
+                        Icons.Rounded.Devices,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Listening on $activeRemoteName",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.W600,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+                Text(
+                    text = "Switch to this PC",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.W700,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onSwitchToThisPc)
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                )
             }
         }
     }

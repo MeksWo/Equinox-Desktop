@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.personal.equinox.connect.EquiConnectJamEngine
 import com.personal.equinox.data.settings.AudioQuality
 import com.personal.equinox.desktop.DesktopBuildInfo
 import com.personal.equinox.desktop.connect.DesktopEquiConnectManager
@@ -110,9 +109,7 @@ fun DesktopSettingsView(
     var authBusy by remember { mutableStateOf(false) }
     val deviceName by DesktopSettings.deviceName.collectAsState()
     val equiConnectEnabled by DesktopSettings.equiConnectEnabled.collectAsState()
-    val relayUrl by DesktopSettings.equiConnectRelayUrl.collectAsState()
     var deviceNameDraft by remember(deviceName) { mutableStateOf(deviceName) }
-    var relayDraft by remember(relayUrl) { mutableStateOf(relayUrl) }
 
     val darkTheme = when (themeMode) {
         DesktopThemeMode.DARK -> true
@@ -492,10 +489,10 @@ fun DesktopSettingsView(
                 Spacer(Modifier.height(18.dp))
 
                 // --- EQUI CONNECT ---
-                SettingsSectionCard(title = "EQUI CONNECT (DEVICES & WORLDWIDE JAM)") {
+                SettingsSectionCard(title = "EQUI CONNECT") {
                     SettingsSwitchRow(
-                        title = "Auto-discover on same Wi-Fi",
-                        subtitle = "Allow Equinox Android and other PCs on your Wi-Fi to detect and control this PC automatically without QR codes",
+                        title = "Discoverable on same Wi-Fi",
+                        subtitle = "Sync playback state and switch audio output seamlessly with Equinox Android",
                         checked = equiConnectEnabled,
                         onCheckedChange = { equiConnect.setEnabled(it) },
                     )
@@ -516,37 +513,6 @@ fun DesktopSettingsView(
                             onClick = {
                                 DesktopSettings.setDeviceName(deviceNameDraft)
                                 DesktopHosts.showToast("Device name updated")
-                            },
-                        )
-                    }
-                    SettingsDivider()
-                    Text("Worldwide Jam Relay (Optional Firebase RTDB)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Same-Wi-Fi Jam works immediately with no setup. Paste a free Firebase Realtime Database URL to enable Worldwide Equi Connect Jam across different cities and networks.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = relayDraft,
-                            onValueChange = { relayDraft = it },
-                            singleLine = true,
-                            placeholder = { Text("https://your-project-default-rtdb.asia-southeast1.firebasedatabase.app") },
-                            modifier = Modifier.weight(1f),
-                        )
-                        ActionButton(
-                            label = "Save",
-                            primary = false,
-                            onClick = {
-                                val cleaned = relayDraft.trim()
-                                if (cleaned.isEmpty() || EquiConnectJamEngine.normalizeFirebaseRelayUrl(cleaned) != null) {
-                                    DesktopSettings.setEquiConnectRelayUrl(cleaned)
-                                    DesktopHosts.showToast(if (cleaned.isEmpty()) "Worldwide relay cleared" else "Worldwide relay saved")
-                                } else {
-                                    DesktopHosts.showToast("Enter a valid HTTPS *.firebasedatabase.app URL")
-                                }
                             },
                         )
                     }

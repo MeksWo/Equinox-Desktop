@@ -157,6 +157,73 @@ class DesktopCoreTest {
             lan.sendCommand(selfPeer, EquiCommand(type = EquiCommandType.SEEK, positionMs = 95_000L, senderName = "Phone")).getOrThrow()
             assertEquals(EquiCommandType.SEEK, receivedCmd?.type)
             assertEquals(95_000L, receivedCmd?.positionMs)
+
+            // Test Spotify-style bidirectional heartbeat + mailbox delivery (works across NAT / MuMu)
+            val remoteTrack = EquiTrackDto("vid2", "Song B", "Artist B", durationText = "3:00")
+            val phoneBridge = object : EquiConnectBridge {
+                override fun deviceId() = "test-phone"
+                override fun deviceName() = "Test Phone"
+                override fun platform() = EquiDevicePlatform.ANDROID
+                var playing = false
+                var current: EquiTrackDto? = null
+                var pos = 0L
+                override fun captureSnapshot() = EquiPlaybackSnapshot(
+                    deviceId = "test-phone",
+                    deviceName = "Test Phone",
+                    platform = EquiDevicePlatform.ANDROID,
+                    currentTrack = current,
+                    queue = listOfNotNull(current),
+                    queueIndex = 0,
+                    isPlaying = playing,
+                    positionMs = pos,
+                    durationMs = if (current != null) 180_000L else 0L,
+                )
+                override fun applyRemoteCommand(command: EquiCommand) {
+                    when (command.type) {
+                        EquiCommandType.PLAY_SONGS, EquiCommandType.HANDOFF -> {
+                            current = command.queue.getOrNull(command.queueIndex) ?: command.track
+                            pos = command.positionMs
+                            playing = command.isPlaying
+                        }
+                        EquiCommandType.PAUSE -> playing = false
+                        else -> Unit
+                    }
+                }
+                override fun syncFromJamState(
+                    track: EquiTrackDto?,
+                    queue: List<EquiTrackDto>,
+                    queueIndex: Int,
+                    isPlaying: Boolean,
+                    targetPositionMs: Long,
+                ) = Unit
+            }
+            val phoneLan = EquiConnectLanEngine(bridge = phoneBridge)
+            try {
+                phoneLan.start()
+                // Phone probes Desktop directly (simulating 10.0.2.2 NAT probe)
+                val discovered = phoneLan.probeDirectHost("127.0.0.1:$port").getOrThrow()
+                assertEquals("test-pc", discovered.deviceId)
+                assertEquals("vid1", discovered.snapshot?.currentTrack?.videoId)
+
+                // Desktop should now see the Phone in its peer list via incoming heartbeat!
+                val desktopSeesPhone = lan.peers.value.firstOrNull { it.deviceId == "test-phone" }
+                assertNotNull("Desktop should automatically register Phone from heartbeat", desktopSeesPhone)
+
+                // Desktop switches output to Phone (sends HANDOFF via direct or mailbox)
+                val switchRes = lan.switchOutputToPeer(desktopSeesPhone!!)
+                assertTrue(switchRes.isSuccess)
+                // Phone does one heartbeat to flush any queued mailbox commands if direct wasn't used
+                phoneLan.probeDirectHost("127.0.0.1:$port")
+                assertEquals("vid1", phoneBridge.current?.videoId)
+                assertTrue(phoneBridge.playing)
+
+                // Desktop sends PLAY_SONGS to Phone
+                lan.playSongsOnActiveRemote(listOf(remoteTrack), 0).getOrThrow()
+                phoneLan.probeDirectHost("127.0.0.1:$port")
+                assertEquals("vid2", phoneBridge.current?.videoId)
+            } finally {
+                phoneLan.close()
+            }
         } finally {
             lan.close()
         }

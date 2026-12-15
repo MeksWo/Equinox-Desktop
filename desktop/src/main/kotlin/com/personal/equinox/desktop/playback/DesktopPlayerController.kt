@@ -414,6 +414,19 @@ class DesktopPlayerController(
         loadLyricsFor(song, forcedOrder = listOf(source), forcedSources = setOf(source))
     }
 
+    @Volatile
+    private var lastRemoteLyricsVideoId: String? = null
+
+    /** Keeps Desktop's lyric clock & lyrics synced while mirroring a remote Equi Connect device. */
+    fun syncRemoteLyricsAndClock(song: Song, positionMs: Long, isPlaying: Boolean) {
+        position.advancing = isPlaying
+        position.report(positionMs.coerceAtLeast(0L), System.nanoTime())
+        if (lastRemoteLyricsVideoId != song.videoId && _currentSong.value?.videoId != song.videoId) {
+            lastRemoteLyricsVideoId = song.videoId
+            loadLyricsFor(song)
+        }
+    }
+
     private fun playAtIndex(
         index: Int,
         fetchRadioIfSingle: Boolean,
@@ -576,7 +589,7 @@ class DesktopPlayerController(
                 )
             }.getOrNull()
 
-            if (_currentSong.value?.videoId == song.videoId) {
+            if (_currentSong.value?.videoId == song.videoId || lastRemoteLyricsVideoId == song.videoId) {
                 if (result != null && result.lines.isNotEmpty()) {
                     _lyrics.value = result.lines
                     _lyricsSource.value = result.source

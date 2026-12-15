@@ -11,22 +11,21 @@ import com.personal.equinox.connect.EquiPlaybackSnapshot
 import com.personal.equinox.connect.EquiTrackDto
 import com.personal.equinox.connect.toEquiTrack
 import com.personal.equinox.connect.toSong
+import com.personal.equinox.data.model.Song
 import com.personal.equinox.desktop.data.DesktopHosts
 import com.personal.equinox.desktop.data.DesktopSettings
 import com.personal.equinox.desktop.playback.DesktopPlayerController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Owns Equi Connect on Equinox Desktop:
- * 1. Automatic same-Wi-Fi discovery of Equinox Android / Desktop devices (no QR needed).
- * 2. Live remote playback control & 1-click Handoff between Laptop and Phone.
- * 3. Equi Connect Music Jam (Same Wi-Fi + Worldwide via Firebase Realtime Database).
+ * Owns **Equi Connect** on Equinox Desktop with Spotify-Connect-style behavior:
+ * - Automatic discovery & continuous 500ms live playback mirroring with Equinox Android/Desktop.
+ * - Seamless 1-click audio output switching (`This PC` <-> `Phone`) at the exact millisecond.
+ * - Transparent playback control (play any track, next, prev, pause, seek, volume) from either device.
  */
 class DesktopEquiConnectManager(
     private val controller: DesktopPlayerController,
@@ -69,7 +68,7 @@ class DesktopEquiConnectManager(
                 EquiCommandType.JUMP_TO -> controller.jumpTo(command.queueIndex)
                 EquiCommandType.ADD_TO_QUEUE -> command.track?.let { controller.addToQueue(it.toSong()) }
                 EquiCommandType.PLAY_NEXT -> command.track?.let { controller.playNext(it.toSong()) }
-                EquiCommandType.HANDOFF -> {
+                EquiCommandType.PLAY_SONGS, EquiCommandType.HANDOFF -> {
                     val songs = command.queue.map { it.toSong() }
                         .ifEmpty { listOfNotNull(command.track?.toSong()) }
                     if (songs.isNotEmpty()) {
@@ -79,9 +78,11 @@ class DesktopEquiConnectManager(
                             startIndex = idx,
                             startPositionMs = command.positionMs,
                             playImmediately = command.isPlaying,
-                            sourceLabel = "Equi Connect · ${command.senderName.ifBlank { "Device" }}",
+                            sourceLabel = "Equi Connect",
                         )
-                        DesktopHosts.showToast("Continuing from ${command.senderName.ifBlank { "connected device" }}")
+                        if (command.type == EquiCommandType.HANDOFF && command.senderName.isNotBlank()) {
+                            DesktopHosts.showToast("Listening on this PC (from ${command.senderName})")
+                        }
                     }
                 }
             }
@@ -105,12 +106,10 @@ class DesktopEquiConnectManager(
                     startIndex = idx,
                     startPositionMs = targetPositionMs,
                     playImmediately = isPlaying,
-                    sourceLabel = "Equi Connect Jam",
+                    sourceLabel = "EquiJam",
                 )
             } else {
-                if (controller.isPlaying.value != isPlaying) {
-                    controller.setPlaying(isPlaying)
-                }
+                if (controller.isPlaying.value != isPlaying) controller.setPlaying(isPlaying)
                 if (kotlin.math.abs(controller.position.positionMs - targetPositionMs) > 1_500L) {
                     controller.seekTo(targetPositionMs)
                 }
@@ -121,12 +120,14 @@ class DesktopEquiConnectManager(
     val lan: EquiConnectLanEngine
     val jam: EquiConnectJamEngine
 
-    private val _selectedPeerId = MutableStateFlow<String?>(null)
-    val selectedPeerId: StateFlow<String?> = _selectedPeerId.asStateFlow()
+    val peers: StateFlow<List<EquiPeerDevice>> get() = lan.peers
+    val activeTargetPeerId: StateFlow<String?> get() = lan.activeTargetPeerId
+    val activeRemoteState: StateFlow<EquiPlaybackSnapshot?> get() = lan.activeRemoteState
 
     init {
         lan = EquiConnectLanEngine(
             bridge = bridge,
+            savedHostProvider = { DesktopSettings.equiConnectRelayUrl.value.takeIf { !it.startsWith("https://") }.orEmpty() },
             activeJamCodeProvider = { jam.activeHostedLanRoomCode() },
             localJamGetHandler = { code -> jam.handleIncomingLanGet(code) },
             localJamJoinHandler = { code, member -> jam.handleIncomingLanJoin(code, member) },
@@ -144,35 +145,52 @@ class DesktopEquiConnectManager(
         }
     }
 
+    val isRemoteControlling: Boolean
+        get() = lan.activeTargetPeerId.value != null && lan.activeRemoteState.value != null
+
     fun setEnabled(enabled: Boolean) {
         DesktopSettings.setEquiConnectEnabled(enabled)
         if (enabled) lan.start() else lan.stop()
     }
 
-    fun selectPeer(deviceId: String?) {
-        _selectedPeerId.value = deviceId
-    }
-
-    fun sendToPeer(peer: EquiPeerDevice, command: EquiCommand) {
+    fun switchToThisPc() {
         scope.launch {
-            lan.sendCommand(peer, command.copy(senderName = DesktopSettings.deviceName.value))
-                .onFailure { DesktopHosts.showToast("Could not reach ${peer.deviceName}") }
+            lan.switchOutputToLocal()
+                .onSuccess { DesktopHosts.showToast("Audio switched to this PC") }
+                .onFailure { DesktopHosts.showToast(it.message ?: "Could not switch playback") }
         }
     }
 
-    fun handoffToPeer(peer: EquiPeerDevice) {
+    fun switchToPeer(peer: EquiPeerDevice) {
         scope.launch {
-            lan.handoffToPeer(peer)
-                .onSuccess { DesktopHosts.showToast("Handed off playback to ${peer.deviceName}") }
-                .onFailure { DesktopHosts.showToast(it.message ?: "Handoff failed") }
+            lan.switchOutputToPeer(peer)
+                .onSuccess { DesktopHosts.showToast("Listening on ${peer.deviceName}") }
+                .onFailure { DesktopHosts.showToast(it.message ?: "Could not reach ${peer.deviceName}") }
         }
     }
 
-    fun pullFromPeer(peer: EquiPeerDevice) {
+    fun sendToActiveRemote(command: EquiCommand) {
         scope.launch {
-            lan.pullFromPeer(peer)
-                .onSuccess { DesktopHosts.showToast("Continuing playback from ${peer.deviceName}") }
-                .onFailure { DesktopHosts.showToast(it.message ?: "Could not pull playback") }
+            lan.sendToActiveRemote(command)
+                .onFailure { DesktopHosts.showToast("Connected device unreachable") }
+        }
+    }
+
+    fun playSongsOnActiveRemote(songs: List<Song>, startIndex: Int) {
+        if (songs.isEmpty()) return
+        val dtos = songs.take(40).map { it.toEquiTrack() }
+        val idx = startIndex.coerceIn(0, dtos.lastIndex)
+        scope.launch {
+            lan.playSongsOnActiveRemote(dtos, idx)
+                .onFailure { DesktopHosts.showToast("Could not play on connected device") }
+        }
+    }
+
+    fun probeHost(ip: String) {
+        scope.launch {
+            lan.probeDirectHost(ip)
+                .onSuccess { peer -> DesktopHosts.showToast("Connected to ${peer.deviceName}") }
+                .onFailure { err -> DesktopHosts.showToast(err.message ?: "No Equinox device found") }
         }
     }
 

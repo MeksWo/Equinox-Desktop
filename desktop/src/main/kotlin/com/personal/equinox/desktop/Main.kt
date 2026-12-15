@@ -26,6 +26,8 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import com.personal.equinox.connect.EquiCommand
+import com.personal.equinox.connect.EquiCommandType
 import com.personal.equinox.data.Http
 import com.personal.equinox.data.LocalPlaylistManager
 import com.personal.equinox.data.MonotonicClock
@@ -55,11 +57,34 @@ fun main() {
     val controller = DesktopPlayerController(onShowMessage = DesktopHosts::showToast)
     DesktopHosts.install(controller)
     val equiConnect = DesktopEquiConnectManager(controller)
+    fun smartPlayPause() {
+        if (equiConnect.isRemoteControlling) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.PLAY_PAUSE))
+        else controller.togglePlayPause()
+    }
+    fun smartNext() {
+        if (equiConnect.isRemoteControlling) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.NEXT))
+        else controller.next()
+    }
+    fun smartPrev() {
+        if (equiConnect.isRemoteControlling) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.PREVIOUS))
+        else controller.previous()
+    }
+    fun smartVolumeDelta(delta: Float) {
+        if (equiConnect.isRemoteControlling) {
+            val cur = equiConnect.activeRemoteState.value?.volume ?: 0.85f
+            equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.SET_VOLUME, volume = (cur + delta).coerceIn(0f, 1f)))
+        } else {
+            controller.setVolume(DesktopSettings.volume.value + delta)
+        }
+    }
     val mediaKeys = WindowsMediaKeys(
-        onPlayPause = controller::togglePlayPause,
-        onNext = controller::next,
-        onPrevious = controller::previous,
-        onStop = { controller.setPlaying(false) },
+        onPlayPause = ::smartPlayPause,
+        onNext = ::smartNext,
+        onPrevious = ::smartPrev,
+        onStop = {
+            if (equiConnect.isRemoteControlling) equiConnect.sendToActiveRemote(EquiCommand(EquiCommandType.PAUSE))
+            else controller.setPlaying(false)
+        },
     ).apply { start() }
 
     val appIconPainter = loadAppIconPainter()
@@ -102,9 +127,9 @@ fun main() {
                         windowVisible = !windowVisible
                     }
                     Separator()
-                    Item("Play / Pause") { controller.togglePlayPause() }
-                    Item("Next Track") { controller.next() }
-                    Item("Previous Track") { controller.previous() }
+                    Item("Play / Pause") { smartPlayPause() }
+                    Item("Next Track") { smartNext() }
+                    Item("Previous Track") { smartPrev() }
                     Separator()
                     Item("Quit") {
                         shutdownAll()
@@ -127,7 +152,8 @@ fun main() {
                     if (ev.type != KeyEventType.KeyDown) return@Window false
                     when {
                         ev.key == Key.F11 -> {
-                            if (controller.currentSong.value != null || fullscreenMode) {
+                            val hasTrack = controller.currentSong.value != null || equiConnect.activeRemoteState.value?.currentTrack != null
+                            if (hasTrack || fullscreenMode) {
                                 setFullscreen(!fullscreenMode)
                             } else {
                                 windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
@@ -154,23 +180,23 @@ fun main() {
                             true
                         }
                         ev.isCtrlPressed && ev.key == Key.DirectionRight -> {
-                            controller.next()
+                            smartNext()
                             true
                         }
                         ev.isCtrlPressed && ev.key == Key.DirectionLeft -> {
-                            controller.previous()
+                            smartPrev()
                             true
                         }
                         ev.isCtrlPressed && ev.key == Key.DirectionUp -> {
-                            controller.setVolume(DesktopSettings.volume.value + 0.05f)
+                            smartVolumeDelta(0.05f)
                             true
                         }
                         ev.isCtrlPressed && ev.key == Key.DirectionDown -> {
-                            controller.setVolume(DesktopSettings.volume.value - 0.05f)
+                            smartVolumeDelta(-0.05f)
                             true
                         }
                         ev.key == Key.Spacebar && !searchActive -> {
-                            controller.togglePlayPause()
+                            smartPlayPause()
                             true
                         }
                         else -> false

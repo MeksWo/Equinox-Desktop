@@ -104,6 +104,7 @@ fun DesktopFullscreenPlayer(
     isLoading: Boolean,
     isLiked: Boolean,
     controller: DesktopPlayerController,
+    positionMs: Long,
     durationMs: Long,
     queue: List<Song>,
     queueIndex: Int,
@@ -114,6 +115,15 @@ fun DesktopFullscreenPlayer(
     lyrics: List<LyricLine>?,
     lyricsSource: LyricsSource?,
     lyricsUnavailable: Boolean,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeekMs: (Long) -> Unit,
+    onSeekFraction: (Float) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onJumpTo: (Int) -> Unit,
     onToggleLike: () -> Unit,
     onExitFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
@@ -131,7 +141,7 @@ fun DesktopFullscreenPlayer(
     }
 
     val mesh = rememberArtworkMesh(song.thumbnailUrl)
-    val posMs = controller.position.positionMs
+    val posMs = positionMs
     val progress = when {
         dragging -> dragFraction
         durationMs > 0L -> (posMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
@@ -263,7 +273,7 @@ fun DesktopFullscreenPlayer(
                     },
                     onValueChangeFinished = {
                         if (dragging) {
-                            controller.seekFraction(dragFraction)
+                            onSeekFraction(dragFraction)
                             dragging = false
                         }
                     },
@@ -300,7 +310,7 @@ fun DesktopFullscreenPlayer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = controller::toggleShuffle, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+                    IconButton(onClick = onToggleShuffle, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(
                             Icons.Rounded.Shuffle,
                             contentDescription = "Shuffle",
@@ -308,7 +318,7 @@ fun DesktopFullscreenPlayer(
                             modifier = Modifier.size(21.dp),
                         )
                     }
-                    IconButton(onClick = controller::previous, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+                    IconButton(onClick = onPrevious, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     Box(
@@ -317,7 +327,7 @@ fun DesktopFullscreenPlayer(
                             .clip(CircleShape)
                             .background(Color.White)
                             .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable(onClick = controller::togglePlayPause),
+                            .clickable(onClick = onPlayPause),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (isLoading) {
@@ -331,10 +341,10 @@ fun DesktopFullscreenPlayer(
                             )
                         }
                     }
-                    IconButton(onClick = controller::next, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+                    IconButton(onClick = onNext, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
-                    IconButton(onClick = controller::cycleRepeat, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+                    IconButton(onClick = onCycleRepeat, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                         Icon(
                             imageVector = if (repeatMode == RepeatModes.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                             contentDescription = "Repeat",
@@ -352,7 +362,7 @@ fun DesktopFullscreenPlayer(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
-                        onClick = { controller.setVolume(if (volume > 0.01f) 0f else 0.85f) },
+                        onClick = { onVolumeChange(if (volume > 0.01f) 0f else 0.85f) },
                         modifier = Modifier.size(30.dp).pointerHoverIcon(PointerIcon.Hand),
                     ) {
                         Icon(
@@ -368,7 +378,7 @@ fun DesktopFullscreenPlayer(
                     }
                     ThinSlider(
                         value = volume,
-                        onValueChange = controller::setVolume,
+                        onValueChange = onVolumeChange,
                         idleHeight = 4.dp,
                         activeHeight = 6.dp,
                         activeColor = Color.White.copy(alpha = 0.92f),
@@ -406,7 +416,7 @@ fun DesktopFullscreenPlayer(
                                 position = controller.position,
                                 looking = true,
                                 isPlaying = isPlaying,
-                                onSeekToLine = controller::seekTo,
+                                onSeekToLine = onSeekMs,
                                 centerFocus = true,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -418,7 +428,7 @@ fun DesktopFullscreenPlayer(
                                         position = controller.position,
                                         looking = false,
                                         isPlaying = isPlaying,
-                                        onSeekToLine = controller::seekTo,
+                                        onSeekToLine = onSeekMs,
                                         centerFocus = true,
                                         modifier = Modifier.fillMaxSize(),
                                     )
@@ -448,7 +458,7 @@ fun DesktopFullscreenPlayer(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(if (isCur) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
                                         .pointerHoverIcon(PointerIcon.Hand)
-                                        .clickable { controller.jumpTo(idx) }
+                                        .clickable { onJumpTo(idx) }
                                         .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
