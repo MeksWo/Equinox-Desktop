@@ -7,26 +7,19 @@
 		PaintBoardIcon,
 		PlayCircleIcon,
 		MusicNote01Icon,
-		PencilEdit02Icon,
-		SentIcon,
-		Tap01Icon,
 		Database02Icon,
 		InformationCircleIcon,
 		KeyboardIcon,
 		Cancel01Icon as RemoveIcon,
 		Copy01Icon,
-		Coffee02Icon,
-		DiscordIcon,
 		LastFmIcon,
 		Globe02Icon,
 		ArrowDown01Icon,
 		Alert02Icon,
 		LinkSquare02Icon,
-		ComputerPhoneSyncIcon,
 		Search01Icon,
 		ArrowRight01Icon
 	} from '@hugeicons/core-free-icons';
-	import { goto } from '$app/navigation';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Switch } from '$lib/components/ui/switch';
@@ -43,18 +36,15 @@
 	import { lt } from '$lib/lt.svelte';
 	import AppearanceSettings from '$lib/components/AppearanceSettings.svelte';
 	import Changelog from '$lib/components/Changelog.svelte';
-	import DiscordSettings from '$lib/components/DiscordSettings.svelte';
 	import ExperimentalBadge from '$lib/components/ExperimentalBadge.svelte';
 	import { KARAOKE_TIERS, tierMB } from '$lib/karaoke-tiers';
 	import ScrobbleSettings from '$lib/components/ScrobbleSettings.svelte';
-	import DevicesSettings from '$lib/components/DevicesSettings.svelte';
 	import {
 		updateState,
 		availableMessage,
 		checkForUpdatesInteractive,
 		installUpdate,
-		openDownloadPage,
-		recheckForUpdates
+		openDownloadPage
 	} from '$lib/updater.svelte';
 	import { getVersion } from '@tauri-apps/api/app';
 	import { t, tEn, setLocale, currentLocale, LOCALES, type TranslationKey } from '$lib/i18n.svelte';
@@ -62,12 +52,7 @@
 	import { match } from '$lib/localsearch';
 	import { HOTKEY_ACTIONS } from '$lib/hotkeys.svelte';
 	import GlobalHotkeysSettings from '$lib/components/GlobalHotkeysSettings.svelte';
-	import LimusicAccountSettings from './LimusicAccountSettings.svelte';
-	import LimusicNotes from './LimusicNotes.svelte';
-	import { limusic } from '$lib/limusic.svelte';
 	import LyricsSourcesSettings from '$lib/components/LyricsSourcesSettings.svelte';
-	import LyricsDraftsDialog from '$lib/components/LyricsDraftsDialog.svelte';
-	import { listDrafts } from '$lib/lyricsedit';
 	import EnhancedLyricsSettings from '$lib/components/EnhancedLyricsSettings.svelte';
 	import LanguagePicker from '$lib/components/LanguagePicker.svelte';
 
@@ -76,14 +61,8 @@
 		{ id: 'general', label: t('settings.tabs.general'), hint: t('settings.tabs.general_hint'), icon: Settings02Icon },
 		{ id: 'themes', label: t('settings.tabs.themes'), hint: t('settings.tabs.themes_hint'), icon: PaintBoardIcon },
 		{ id: 'playback', label: t('settings.tabs.playback'), hint: t('settings.tabs.playback_hint'), icon: PlayCircleIcon },
-		// Only once the service has said it takes contributions (`limusic.available`).
-		...(limusic.available
-			? [{ id: 'contributing' as const, label: t('settings.tabs.contributing'), hint: t('settings.tabs.contributing_hint'), icon: PencilEdit02Icon }]
-			: []),
 		{ id: 'hotkeys', label: t('settings.tabs.hotkeys'), hint: t('settings.tabs.hotkeys_hint'), icon: KeyboardIcon },
-		{ id: 'discord', label: t('settings.tabs.discord'), hint: t('settings.tabs.discord_hint'), icon: DiscordIcon },
 		{ id: 'scrobbling', label: t('settings.tabs.scrobbling'), hint: t('settings.tabs.scrobbling_hint'), icon: LastFmIcon },
-		{ id: 'devices', label: t('settings.tabs.devices'), hint: t('settings.tabs.devices_hint'), icon: ComputerPhoneSyncIcon },
 		{ id: 'data', label: t('settings.tabs.data'), hint: t('settings.tabs.data_hint'), icon: Database02Icon },
 		{ id: 'about', label: t('settings.tabs.about'), hint: t('settings.tabs.about_hint'), icon: InformationCircleIcon }
 	]);
@@ -123,10 +102,6 @@
 	let clearing = $state(false);
 	let version = $state('');
 	getVersion().then((v) => (version = v));
-	// Release candidates ship only what the updater installs, so an .rpm, .deb or AUR install has
-	// nothing to take from the beta channel. Shown in dev, which is never the AppImage either.
-	let betaAvailable = $state(import.meta.env.DEV);
-	api.canSelfUpdate().then((v) => (betaAvailable ||= v)).catch(() => {});
 	// Result of the last "Check for updates" click — shown inline (a toast renders behind the modal).
 	let updateResult = $state<{ message: string; error: boolean } | null>(null);
 
@@ -137,19 +112,12 @@
 		if (!ui.settingsOpen) return;
 		untrack(() => {
 			query = '';
-			// Opened on a section from elsewhere (the lyrics source picker): its tab, scrolled to it
-			// once the tab has rendered. The Last.fm menu and "Edit scrobble" open a whole tab.
-			if (ui.settingsFocus === 'scrobbling' || ui.settingsFocus === 'devices') {
+			if (ui.settingsFocus === 'scrobbling') {
 				tab = ui.settingsFocus;
 				ui.settingsFocus = null;
 				load();
 				loadKaraoke();
-			} else if (ui.settingsFocus === 'limusic') {
-				tab = 'contributing';
-				ui.settingsFocus = null;
-				load();
-				loadKaraoke();
-			} else if (ui.settingsFocus) {
+			} else if (ui.settingsFocus && ui.settingsFocus !== 'devices' && ui.settingsFocus !== 'limusic') {
 				tab = 'playback';
 				const id = `settings-${ui.settingsFocus}`;
 				ui.settingsFocus = null;
@@ -158,6 +126,7 @@
 				});
 				loadKaraoke();
 			} else {
+				ui.settingsFocus = null;
 				load();
 				loadKaraoke();
 			}
@@ -262,44 +231,6 @@
 			console.warn(e);
 		}
 	}
-
-	let draftsOpen = $state(false);
-	let draftCount = $state(0);
-	let returnToSettings = false;
-
-	function refreshDraftCount() {
-		try {
-			const entries: [string, string | null][] = [];
-			for (let i = 0; i < localStorage.length; i++) {
-				const k = localStorage.key(i);
-				if (k) entries.push([k, localStorage.getItem(k)]);
-			}
-			draftCount = listDrafts(entries).length;
-		} catch {
-			draftCount = 0;
-		}
-	}
-
-	function openDraftsDialog() {
-		returnToSettings = true;
-		ui.settingsOpen = false;
-		draftsOpen = true;
-	}
-
-	function handleDraftsClose(openedEditor: boolean) {
-		draftsOpen = false;
-		refreshDraftCount();
-		if (!openedEditor && returnToSettings) {
-			returnToSettings = false;
-			ui.settingsOpen = true;
-		} else {
-			returnToSettings = false;
-		}
-	}
-
-	$effect(() => {
-		if (ui.settingsOpen && tab === 'contributing') untrack(refreshDraftCount);
-	});
 
 	$effect(() => {
 		if (ui.settingsOpen && tab === 'data') untrack(loadStorage);
@@ -476,8 +407,6 @@
 	const stickyShuffleOn = $derived(settings.sticky_shuffle === 'true');
 	// Off by default: shuffle keeps what was added with Add to queue behind the playlist (#369).
 	const shuffleWholeOn = $derived(settings.shuffle_whole_queue === 'true');
-	const updateBannerOn = $derived(settings.update_banner !== 'false');
-	const betaOn = $derived(settings.update_channel === 'beta');
 	const trayOn = $derived(settings.close_to_tray !== 'false');
 	const trackNotificationsOn = $derived(settings.track_notifications === 'true');
 	const trackNotificationsFocusedOn = $derived(settings.track_notifications_focused === 'true');
@@ -515,7 +444,6 @@
 		new Set<string>([
 			...(IS_MAC ? ['settings.playback.auto_pause_other_audio'] : []),
 			...(systemTitlebarFixed ? ['settings.general.system_titlebar'] : []),
-			...(betaAvailable ? [] : ['settings.about.beta']),
 			...(karaokeAvailability.gpuSupported ? [] : ['karaoke.settings.device'])
 		])
 	);
@@ -683,17 +611,6 @@
 		await api.setSetting('shuffle_whole_queue', settings.shuffle_whole_queue);
 	}
 
-	async function setUpdateBanner(on: boolean) {
-		settings.update_banner = on ? 'true' : 'false';
-		await api.setSetting('update_banner', settings.update_banner);
-	}
-
-	async function setBeta(on: boolean) {
-		settings.update_channel = on ? 'beta' : 'stable';
-		await api.setSetting('update_channel', settings.update_channel);
-		await recheckForUpdates();
-	}
-
 	async function setTray(on: boolean) {
 		settings.close_to_tray = on ? 'true' : 'false';
 		await api.setSetting('close_to_tray', settings.close_to_tray);
@@ -843,7 +760,7 @@
 				query = '';
 			}
 		}}
-		class="gap-0 overflow-hidden p-0 {tab === 'discord' || tab === 'scrobbling' || tab === 'themes' ? 'sm:max-w-5xl' : tab === 'hotkeys' ? 'sm:max-w-4xl' : 'sm:max-w-3xl'}"
+		class="gap-0 overflow-hidden p-0 {tab === 'scrobbling' || tab === 'themes' ? 'sm:max-w-5xl' : tab === 'hotkeys' ? 'sm:max-w-4xl' : 'sm:max-w-3xl'}"
 	>
 		<Dialog.Description class="sr-only">{t('settings.title')}</Dialog.Description>
 
@@ -893,9 +810,6 @@
 								class={active ? 'text-primary' : ''}
 							/>
 							<span class="truncate">{tb.label}</span>
-							{#if tb.id === 'contributing' && limusic.unreadNotes > 0}
-								<span class="ml-auto size-2 shrink-0 rounded-full bg-primary" aria-label={t('limusic.notes_unread')}></span>
-							{/if}
 						</button>
 					{/each}
 				</div>
@@ -966,12 +880,8 @@
 				<!-- Hidden, not unmounted, while a search shows: Esc brings the tab back as it was, an
 				     unsaved edit in it included. -->
 				<div class={searching ? 'hidden' : 'contents'}>
-				{#if loaded && tab === 'discord'}
-					<DiscordSettings {settings} />
-				{:else if loaded && tab === 'scrobbling'}
+				{#if loaded && tab === 'scrobbling'}
 					<ScrobbleSettings {settings} />
-				{:else if tab === 'devices'}
-					<DevicesSettings />
 				{:else if tab === 'themes'}
 					<AppearanceSettings />
 				{:else}
@@ -1244,55 +1154,6 @@
 								{@render row({ title: t('settings.general.stream_clients'), below: clientList })}
 							</div>
 						</section>
-					{:else if tab === 'contributing'}
-						<!-- Limusic Lyrics: who you are there, and how lyrics get added. Its own tab: as a
-						     section at the bottom of Playback nobody found it. -->
-						<section class={GROUP}>
-							<h3 class={LABEL}>{t('limusic.account')}</h3>
-							<LimusicAccountSettings />
-						</section>
-						<LimusicNotes group={GROUP} label={LABEL} />
-						<section class={GROUP}>
-							<h3 class={LABEL}>{t('limusic.drafts.title')}</h3>
-							<div data-settings-card class={CARD}>
-								{@render row({
-									title: t('limusic.drafts.title'),
-									desc:
-										draftCount > 0
-											? t('limusic.drafts.count', { count: String(draftCount) })
-											: t('limusic.drafts.hint'),
-									control: draftsManageButton
-								})}
-							</div>
-						</section>
-						<section class={GROUP}>
-							<h3 class={LABEL}>{t('limusic.how_title')}</h3>
-							<div data-settings-card class={CARD}>
-								{#each [{ title: t('limusic.how_open'), hint: t('limusic.how_open_hint'), icon: MusicNote01Icon }, { title: t('lyrics_editor.how_tap'), hint: t('lyrics_editor.how_tap_hint'), icon: Tap01Icon }, { title: t('lyrics_editor.how_send'), hint: t('lyrics_editor.how_send_hint'), icon: SentIcon }] as h (h.title)}
-									<div class="flex items-center gap-3.5 px-4 py-3">
-										<span class="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted">
-											<HugeiconsIcon icon={h.icon} class="size-[18px]" />
-										</span>
-										<div class="min-w-0">
-											<p class="text-sm font-medium">{h.title}</p>
-											<p class="text-xs text-muted-foreground">{h.hint}</p>
-										</div>
-									</div>
-								{/each}
-								<div class="flex flex-wrap items-center gap-3 px-4 py-3">
-									<p class="min-w-40 flex-1 text-xs text-muted-foreground">{t('limusic.open_editor_hint')}</p>
-									<Button
-										size="sm"
-										onclick={() => {
-											ui.settingsOpen = false;
-											goto('/lyrics-editor');
-										}}
-									>
-										{t('limusic.open_editor')}
-									</Button>
-								</div>
-							</div>
-						</section>
 					{:else if tab === 'hotkeys'}
 						<GlobalHotkeysSettings />
 					{:else if tab === 'data'}
@@ -1376,20 +1237,6 @@
 									control: updateButton,
 									below: updateResult && !updateState.available ? updateAlert : undefined
 								})}
-								{@render row({
-									title: t('settings.general.update_banner'),
-									desc: t('settings.general.update_banner_hint'),
-									control: bannerSwitch,
-									tall: true
-								})}
-								{#if betaAvailable}
-									{@render row({
-										title: t('settings.about.beta'),
-										desc: t('settings.about.beta_hint'),
-										control: betaSwitch,
-										tall: true
-									})}
-								{/if}
 							</div>
 						</section>
 
@@ -1434,8 +1281,6 @@
 		</div>
 	</Dialog.Content>
 </Dialog.Root>
-
-<LyricsDraftsDialog bind:open={draftsOpen} onchange={refreshDraftCount} onclose={handleDraftsClose} />
 
 <!-- Controls. Split out so the rows above read as a list of settings rather than a wall of markup. -->
 <!-- Picking refreshes the page behind the dialog once Rust has the new language: half of what is on
@@ -1561,8 +1406,6 @@
 {/snippet}
 {#snippet preferWordsSwitch()}<Switch checked={preferWordsOn} onCheckedChange={setPreferWords} />{/snippet}
 {#snippet hideVideoSwitch()}<Switch checked={hideVideosOn} onCheckedChange={setHideVideos} />{/snippet}
-{#snippet bannerSwitch()}<Switch checked={updateBannerOn} onCheckedChange={setUpdateBanner} />{/snippet}
-{#snippet betaSwitch()}<Switch checked={betaOn} onCheckedChange={setBeta} />{/snippet}
 
 <!-- Segmented, not three buttons: the options are one exclusive choice and should look like it. -->
 {#snippet qualityPicker()}
@@ -1585,7 +1428,7 @@
 
 {#snippet clientList()}
 	<p class="mb-3 max-w-prose text-xs leading-relaxed text-muted-foreground">
-		{t('settings.general.stream_clients_hint', { var: 'LIMUSIC_DISABLED_CLIENTS' })}
+		{t('settings.general.stream_clients_hint', { var: 'EQUINOX_DISABLED_CLIENTS' })}
 	</p>
 	<div class="flex flex-col gap-2">
 		{#each clients as name (name)}
@@ -1651,12 +1494,6 @@
 		<Input bind:value={proxyInput} placeholder={t('settings.general.proxy_placeholder')} />
 		<Button type="submit" variant="outline">{t('common.save')}</Button>
 	</form>
-{/snippet}
-
-{#snippet draftsManageButton()}
-	<Button variant="outline" size="sm" onclick={openDraftsDialog}>
-		{t('settings.data.manage')}
-	</Button>
 {/snippet}
 
 {#snippet clearButton()}

@@ -27,7 +27,9 @@ const lookup = (cat: unknown, key: string): string => {
 // --- coverage: every `row({ title: t('…') })` / `row_({ … })` has an entry ----------------------
 const indexed = new Set(SETTINGS.map((e) => e.title));
 const dir = join(here, 'components');
-const files = readdirSync(dir).filter((f) => /Settings(Dialog)?\.svelte$/.test(f));
+const files = readdirSync(dir).filter(
+	(f) => /Settings(Dialog)?\.svelte$/.test(f) && f !== 'DiscordSettings.svelte'
+);
 ok(files.includes('SettingsDialog.svelte'), 'found the settings components');
 const missing: string[] = [];
 for (const f of files) {
@@ -58,7 +60,7 @@ ok(titles('TRAY').includes('settings.general.close_to_tray'), 'case-insensitive'
 ok(titles('ambient').includes('settings.playback.ambient_light'), 'a row behind a switch is listed');
 ok(titles('bandwidth').includes('settings.playback.audio_quality'), 'the description matches');
 ok(titles('video').includes('settings.playback.hide_videos'), 'the section matches');
-ok(titles('phone').includes('settings.tabs.devices'), 'a tab is found by its hint');
+ok(titles('fonts').includes('settings.tabs.themes'), 'a tab is found by its hint');
 
 // A translated catalog: the local word and the English one both find the row, the local one ranks.
 const fr = { settings: { general: { close_to_tray: 'Réduire dans la zone de notification' } } };

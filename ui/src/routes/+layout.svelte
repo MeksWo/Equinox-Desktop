@@ -24,7 +24,6 @@
 		initTheme
 	} from '$lib/theme.svelte';
 	import { loadAppIcon } from '$lib/appicon.svelte';
-	import { watchLimusic } from '$lib/limusic.svelte';
 	import { thumb } from '$lib/thumb';
 	import { t } from '$lib/i18n.svelte';
 	import { blockForeignDrag, dragScroll } from '$lib/dnd';
@@ -162,9 +161,8 @@
 	});
 
 	// "Adapt colors to artwork": re-run on every track change and on the toggle itself. The 120px
-	// cover is the one the player bar has already loaded, so this costs no extra request. A Matugen
-	// palette owns every colour while it's on, so the artwork stands down.
-	const artworkTint = $derived(appearance.artworkAccent && !appearance.matugen);
+	// cover is the one the player bar has already loaded, so this costs no extra request.
+	const artworkTint = $derived(appearance.artworkAccent);
 	$effect(() => {
 		applyArtworkAccent(artworkTint ? thumb(playback.now?.thumbnail, 120) : null);
 	});
@@ -227,14 +225,12 @@
 		// mounted for days and a mount-only check would never see a release published in between.
 		const updateTimer = setInterval(checkForUpdatesQuiet, QUIET_INTERVAL_MS);
 		const teardownApp = initApp();
-		const teardownLimusic = watchLimusic();
 		const teardownZoom = initZoom();
 		const teardownShortcuts = initShortcuts();
 		initImport();
 		return () => {
 			clearInterval(updateTimer);
 			teardownApp();
-			teardownLimusic();
 			teardownWin();
 			teardownZoom();
 			teardownShortcuts();

@@ -155,7 +155,7 @@ pub fn start() {
 /// enclosure is not throttled, and may not honour ranges, #294).
 pub fn register(url: &str, headers: &HashMap<String, String>) -> Option<String> {
     if !crate::orchestrator::is_youtube_stream(url)
-        || std::env::var_os("LIMUSIC_NO_AUDIO_PROXY").is_some()
+        || std::env::var_os("EQUINOX_NO_AUDIO_PROXY").is_some()
     {
         return None;
     }

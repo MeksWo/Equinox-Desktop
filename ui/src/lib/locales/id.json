@@ -90,7 +90,7 @@
 		"saved_accounts_hint": "Pilih akun tersimpan untuk beralih ke akun tersebut.",
 		"no_channels": "YouTube tidak mengembalikan saluran yang dapat dipilih.",
 		"stats": "Statistik",
-		"discord": "Ikuti Limusic di Discord"
+		"discord": "Ikuti Equinox di Discord"
 	},
 	"player": {
 		"play": "Putar",
@@ -344,7 +344,7 @@
 			"devices": "Perangkat",
 			"devices_hint": "Kendalikan komputer ini dari ponsel melalui server sync Anda sendiri.",
 			"contributing": "Kontribusi",
-			"contributing_hint": "Akun Limusic Lyrics Anda, dan cara menambahkan lirik."
+			"contributing_hint": "Akun Equinox Lyrics Anda, dan cara menambahkan lirik."
 		},
 		"sections": {
 			"language": "Bahasa",
@@ -391,7 +391,7 @@
 			"system_titlebar": "Gunakan bilah judul sistem",
 			"system_titlebar_hint": "Biarkan desktop Anda menggambar bingkai jendela beserta tombol-tombolnya. Equinox tetap menggunakan bilah alatnya sendiri di bawahnya.",
 			"language_search": "Cari bahasa",
-			"language_contribute": "Bantu menerjemahkan Limusic",
+			"language_contribute": "Bantu menerjemahkan Equinox",
 			"track_notifications": "Notifikasi lagu",
 			"track_notifications_hint": "Tampilkan notifikasi saat lagu baru dimulai saat Equinox berada di latar belakang.",
 			"start_minimized": "Mulai di baki sistem saat komputer menyala",
@@ -452,7 +452,7 @@
 			"preview_hint": "Perubahan penggeser dan pemilih warna ditampilkan di sini saat Anda menyeretnya, lalu diterapkan ke aplikasi saat Anda melepasnya.",
 			"blur_playlist_header": "Buramkan header daftar putar",
 			"blur_playlist_header_hint": "Tampilkan sampul daftar putar yang buram di belakang header-nya. Membuat halus sampul yang terlihat piksel dan diregang ke lebar penuh.",
-			"matugen_hint": "Ambil setiap warna, termasuk aksen, dari palet yang dibuat Matugen, wallust, atau pywal dari wallpaper Anda. Siapkan template Limusic di alat tersebut terlebih dahulu.",
+			"matugen_hint": "Ambil setiap warna, termasuk aksen, dari palet yang dibuat Matugen, wallust, atau pywal dari wallpaper Anda. Siapkan template Equinox di alat tersebut terlebih dahulu.",
 			"classic_player": "Tata letak pemain klasik",
 			"classic_player_hint": "Tampilan pemain asli: artwork saja di atas salinan blur dari sampul, dengan detail lagu berada di sebelah bilah pemain. Off menggunakan tata letak baru, dengan judul, artis dan album di bawah artwork dan tampilan diterangi oleh warna sampul.",
 			"matugen": "Palet wallpaper",
@@ -592,7 +592,7 @@
 			"update_check_failed": "Pemeriksaan pembaruan gagal: {error}",
 			"update_packaged": "Versi ini dipasang menggunakan pengelola paket, perbarui dengan cara yang sama.",
 			"kofi": "Belikan saya kopi",
-			"kofi_hint": "Limusic gratis dan akan selalu gratis. Ko-fi tersedia jika Anda ingin memberikan dukungan donasi.",
+			"kofi_hint": "Equinox gratis dan akan selalu gratis. Ko-fi tersedia jika Anda ingin memberikan dukungan donasi.",
 			"kofi_button": "Buka Ko-fi",
 			"rollback_available": "Versi ini dikembalikan ke {version}, versi stabil terakhir yang diketahui.",
 			"beta": "Versi beta",
@@ -779,7 +779,7 @@
 			"intro": "Hubungkan ponsel melalui server sync WebSocket Anda sendiri: masing-masing menampilkan dan mengendalikan apa yang diputar yang lain.",
 			"link_phone": "Hubungkan ponsel",
 			"link_another": "Hubungkan ponsel lain",
-			"step_open": "Di ponsel Anda, buka Limusic: Pengaturan › Perangkat",
+			"step_open": "Di ponsel Anda, buka Equinox: Pengaturan › Perangkat",
 			"step_type": "Ketik kode ini",
 			"custom_server": "Di server ini, ketik {invite}",
 			"expires_in": "Kedaluwarsa dalam {time}",
@@ -1108,7 +1108,7 @@
 			"qq": "Katalog musik Tiongkok, sangat lengkap untuk lagu Mandopop dan Cantopop.",
 			"kugou": "Katalog musik Tiongkok, cocok untuk trek yang lebih langka.",
 			"unison": "Lirik komunitas dari Better Lyrics, sebagian besar kata demi kata, disinkronkan ke video yang tepat.",
-			"limusic": "Lirik dari Limusic sendiri, selalu kata demi kata, disinkronkan ke video yang tepat."
+			"limusic": "Lirik dari Equinox sendiri, selalu kata demi kata, disinkronkan ke video yang tepat."
 		},
 		"text_size": "Ukuran teks",
 		"text_size_smaller": "Teks lebih kecil",
@@ -1136,10 +1136,10 @@
 		"report_send": "Kirim laporan",
 		"reported": "Dilaporkan. Seorang peninjau akan memeriksanya.",
 		"feedback_own": "Ini lirik Anda sendiri.",
-		"feedback_gone": "Lirik ini sudah tidak ada di Limusic.",
+		"feedback_gone": "Lirik ini sudah tidak ada di Equinox.",
 		"feedback_rate_limited": "Terlalu banyak sekaligus. Coba lagi nanti.",
 		"feedback_banned": "Akun ini tidak dapat memberi suara atau melaporkan.",
-		"feedback_failed": "Limusic Lyrics tidak dapat dihubungi, jadi tidak tersimpan.",
+		"feedback_failed": "Equinox Lyrics tidak dapat dihubungi, jadi tidak tersimpan.",
 		"via": "via {source}"
 	},
 	"queue": {
@@ -1667,8 +1667,8 @@
 		"signin_banned": "Akun ini tidak dapat masuk.",
 		"signin_failed": "Proses masuk tidak berhasil. Mulai lagi.",
 		"signin_rate_limited": "Terlalu banyak percobaan. Coba lagi nanti.",
-		"session_ended": "Anda telah keluar dari akun Limusic Anda. Hubungkan lagi untuk mendapatkan nama Anda kembali.",
-		"unreachable": "Limusic Lyrics tidak dapat dihubungi."
+		"session_ended": "Anda telah keluar dari akun Equinox Anda. Hubungkan lagi untuk mendapatkan nama Anda kembali.",
+		"unreachable": "Equinox Lyrics tidak dapat dihubungi."
 	},
 	"review": {
 		"title": "Tinjau lirik",
@@ -1712,12 +1712,12 @@
 		"rejected": "Ditolak.",
 		"taken_down": "Diturunkan.",
 		"err_gone": "Peninjau lain sudah memutuskan yang ini. Lirik ini keluar dari daftar Anda.",
-		"err_signed_out": "Anda telah keluar dari akun Limusic Anda. Hubungkan lagi untuk tetap bisa meninjau.",
+		"err_signed_out": "Anda telah keluar dari akun Equinox Anda. Hubungkan lagi untuk tetap bisa meninjau.",
 		"err_forbidden": "Akun Anda tidak dapat meninjau lirik.",
 		"err_banned": "Akun ini tidak dapat meninjau lirik.",
 		"err_rate_limited": "Terlalu banyak permintaan. Coba lagi sebentar lagi.",
 		"err_invalid": "Layanan menolak permintaan itu.",
-		"err_unavailable": "Limusic Lyrics tidak dapat dihubungi.",
+		"err_unavailable": "Equinox Lyrics tidak dapat dihubungi.",
 		"settings_waiting": "{count} menunggu peninjauan",
 		"settings_none": "Tidak ada yang menunggu peninjauan",
 		"settings_open": "Tinjau lirik"
@@ -1853,9 +1853,9 @@
 		"sending": "Mengirim",
 		"done": "Selesai",
 		"sent_published_title": "Lirik Anda sudah aktif",
-		"sent_published": "Terima kasih telah menambahkan ke Limusic Lyrics.",
+		"sent_published": "Terima kasih telah menambahkan ke Equinox Lyrics.",
 		"sent_pending_title": "Terkirim",
-		"sent_pending": "Lirik Anda aktif setelah seorang peninjau menyetujuinya. Terima kasih telah menambahkan ke Limusic Lyrics.",
+		"sent_pending": "Lirik Anda aktif setelah seorang peninjau menyetujuinya. Terima kasih telah menambahkan ke Equinox Lyrics.",
 		"err_signed_out_title": "Anda telah keluar",
 		"err_signed_out": "Draf Anda tersimpan. Kirim lagi untuk mengajukannya tanpa nama, atau hubungkan akun Anda di Pengaturan terlebih dahulu.",
 		"err_banned_title": "Akun ini tidak dapat mengirim lirik",
@@ -1871,7 +1871,7 @@
 		"err_unchanged": "Lirik ini sama dengan yang sudah aktif.",
 		"err_rate_limited_title": "Terlalu banyak dalam satu jam",
 		"err_rate_limited": "Coba lagi nanti. Draf Anda tersimpan.",
-		"err_unavailable_title": "Limusic Lyrics tidak dapat dihubungi",
+		"err_unavailable_title": "Equinox Lyrics tidak dapat dihubungi",
 		"err_unavailable": "Draf Anda tersimpan. Coba lagi sebentar lagi.",
 		"add_gap": "Tambahkan jeda instrumental",
 		"gap": "Jeda instrumental",

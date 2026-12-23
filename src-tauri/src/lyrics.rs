@@ -3,8 +3,6 @@
 //! Every provider sits in one list the user orders and switches off in Settings (`lyrics_providers`,
 //! read by `provider_order`). A fresh install asks them in `PROVIDERS` order:
 //!
-//! 0. **Limusic** (`lyrics.limusic.app`, our own): word-timed lyrics filed by video id. It fills
-//!    itself from Unison and LyricsPlus (`send_hint`), so it answers for those songs first.
 //! 1. **Unison** (Better Lyrics' crowdsourced database, #342): community syncs, mostly word-timed
 //!    TTML, filed by video id, so timed to the exact upload playing.
 //! 2. **LyricsPlus** (YouLyPlus' backend): Apple Music lyrics as KPOE JSON, word-timed, with
@@ -24,9 +22,6 @@
 //! the same way, at the cost of waiting on every provider for a song nobody has word-timed.
 //!
 //! Results are cached in SQLite (`lyrics_cache`): hits forever, "no lyrics" verdicts for 24h.
-//! A cached hit is shown as it is and brought up to date behind it (`refresh_stale`): Limusic's
-//! own lyric is checked for a newer revision once a day, any other one asks Limusic once a week
-//! whether it has the song by now.
 //! A run where every provider merely *errored* (offline) caches nothing, so lyrics come back
 //! when the network does. A song's source picked by hand in the lyrics footer (`choose_source`),
 //! or its timing nudged (`set_offset`), is `pinned` and outlives a change to the order. A pinned
@@ -49,13 +44,6 @@ use crate::state::AppState;
 /// How long a cached "no lyrics found" verdict suppresses refetching.
 const MISS_TTL_SECS: i64 = 24 * 3600;
 
-/// How old a cached Limusic lyric gets before its revision is looked at again: an edit approved
-/// since should reach the people who already have the song.
-const RECHECK_LIMUSIC_SECS: i64 = 24 * 3600;
-
-/// How old any other cached lyric gets before Limusic is asked whether it has the song by now.
-const RECHECK_OTHER_SECS: i64 = 7 * 24 * 3600;
-
 /// How far apart `fetch` starts the providers. A first answer takes ~0.4-0.7s (timed 2026-10-16),
 /// so a hit at the top of the list usually sends one or two requests below it, and a miss
 /// everywhere costs about the slowest provider plus 7 × this instead of all of them added up.
@@ -69,15 +57,12 @@ const LRCLIB_ROOT: &str = "https://lrclib.net/api";
 
 /// Every provider, in the order a fresh install asks them. The user's order lives in the
 /// `lyrics_providers` setting; this is the default and the list of what exists.
-pub const PROVIDERS: [&str; 9] =
-    ["limusic", "unison", "lyricsplus", "lrcred", "lrclib", "youtube", "netease", "qq", "kugou"];
+pub const PROVIDERS: [&str; 8] =
+    ["unison", "lyricsplus", "lrcred", "lrclib", "youtube", "netease", "qq", "kugou"];
 
 /// The attribution a provider's lyrics carry (`Lyrics::source`), also its name in Settings.
 pub fn provider_name(id: &str) -> &'static str {
     match id {
-        "limusic" => "Limusic",
-        // No longer asked, but lyrics Limusic mirrored from it still name it.
-        "boidu" => "Boidu",
         "unison" => "Unison",
         "lyricsplus" => "LyricsPlus",
         "lrcred" => "Lrc.Red",
@@ -91,11 +76,8 @@ pub fn provider_name(id: &str) -> &'static str {
 }
 
 /// The `lyrics_providers` setting as `(id, on)` in the user's order: ids top to bottom, `-id` for
-/// one switched off. Whatever it doesn't name (all of them on a fresh install, or a provider a
-/// later release adds) follows in the default order, switched on, unless every source it names is
-/// off: someone who wanted no lyrics doesn't get a new provider asked behind their back. Limusic
-/// is the exception to "follows": a saved order that doesn't name it gets it first, where it
-/// belongs, since it answers for the songs the sources below it would. Named, it stays put.
+/// one switched off. Whatever it doesn't name follows in the default order, switched on, unless
+/// every source it names is off.
 pub fn provider_order(setting: Option<&str>) -> Vec<(&'static str, bool)> {
     let mut out: Vec<(&'static str, bool)> = Vec::new();
     for tok in setting.unwrap_or_default().split(',').map(str::trim) {
@@ -109,12 +91,9 @@ pub fn provider_order(setting: Option<&str>) -> Vec<(&'static str, bool)> {
     let all_off = !out.is_empty() && out.iter().all(|(_, on)| !on);
     for p in PROVIDERS {
         if !out.iter().any(|(q, _)| *q == p) {
-            let at = if p == "limusic" { 0 } else { out.len() };
-            out.insert(at, (p, !all_off));
+            out.push((p, !all_off));
         }
     }
-    // Equinox Desktop disables the upstream Limusic lyrics service completely.
-    out.retain(|(id, _)| *id != "limusic");
     out
 }
 
@@ -283,26 +262,12 @@ pub struct EditorStart {
     pub base_revision: Option<i64>,
 }
 
-/// The song's lyrics for the lyric editor, without `romanize::fill`: a reading this app worked
-/// out is not the source's, and the editor's lines are what get submitted. When the service has a
-/// live lyric for the song, those are its own lines (a cached copy from before singers and
-/// background vocals were kept lacks them) and its revision; otherwise the same lyrics the panel
-/// shows (cached, or down the provider list).
+/// The song's lyrics without `romanize::fill` (for local parsing/export tools).
 pub async fn editor_start(state: &AppState, req: LyricsRequest) -> EditorStart {
-    let id = req.video_id.clone();
-    let mut live = crate::limusic::live(&filed_id(state, &id)).await;
-    let mut lyrics = live.as_mut().and_then(|l| l.lyrics.take());
-    if lyrics.is_none() {
-        lyrics = cached_or_fetched(state, req).await;
-        // That walk can find the lyric on another upload of the song: an edit is to that one.
-        if live.is_none() && filed_id(state, &id) != id {
-            live = crate::limusic::live(&filed_id(state, &id)).await;
-            lyrics = live.as_mut().and_then(|l| l.lyrics.take()).or(lyrics);
-        }
-    }
+    let lyrics = cached_or_fetched(state, req).await;
     EditorStart {
         lyrics: lyrics.filter(|l| !l.instrumental),
-        base_revision: live.map(|l| l.revision),
+        base_revision: None,
     }
 }
 
@@ -456,15 +421,12 @@ async fn cached_or_fetched(state: &AppState, req: LyricsRequest) -> Option<Lyric
     let now = now_secs();
     let video_id = req.video_id.clone();
     let twin = song_of_video(state, &req).await;
-    if let Some((cached, at)) = state.db.get_lyrics_row(&video_id, now, MISS_TTL_SECS) {
+    if let Some((cached, _at)) = state.db.get_lyrics_row(&video_id, now, MISS_TTL_SECS) {
         let cached = cached.and_then(|json| serde_json::from_str::<Lyrics>(&json).ok());
         let kept = twin.is_none() || cached.as_ref().is_some_and(kept_on_video);
         // Cached before `ask` caught one-cue lyrics (#539): ask the chain again, unless the
         // source was picked by hand, which stays and reads as plain.
         if kept && !cached.as_ref().is_some_and(|l| is_flat(l) && !l.pinned) {
-            if let Some(l) = &cached {
-                refresh_stale(state, &req, l, now - at);
-            }
             return cached.map(decode_cached).map(unsync_flat);
         }
     }
@@ -479,139 +441,12 @@ async fn cached_or_fetched(state: &AppState, req: LyricsRequest) -> Option<Lyric
     lyrics
 }
 
-/// What a cached lyric is due.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Recheck {
-    /// Limusic's own lyric: has its revision moved?
-    Revision,
-    /// Another source's lyric: does Limusic have the song by now?
-    Ask,
-}
-
-/// Whether a cached lyric of this age is due a look at Limusic. Never with the Limusic source
-/// switched off, and never a pinned one from another source (picked by hand or nudged: the user's,
-/// not a cache). Limusic's own is rechecked pinned or not, since an edit is the same lyric, fixed.
-/// Another source's lyric asks only where a fresh walk down the list would pick Limusic's
-/// word-timed answer over it: Limusic sits above that source, or the lyric is one `fetch` would
-/// not have stopped at.
-fn recheck_due(
-    l: &Lyrics,
-    age_secs: i64,
-    order: &[(&'static str, bool)],
-    prefer_words: bool,
-) -> Option<Recheck> {
-    let at = |id: &str| order.iter().position(|(p, on)| *p == id && *on);
-    let limusic = at("limusic")?;
-    if l.provider == "limusic" {
-        return (age_secs > RECHECK_LIMUSIC_SECS).then_some(Recheck::Revision);
-    }
-    if l.pinned {
-        return None;
-    }
-    let wins = !settles(l, prefer_words) || at(&l.provider).map_or(true, |p| limusic < p);
-    (wins && age_secs > RECHECK_OTHER_SECS).then_some(Recheck::Ask)
-}
-
-/// Bring a cached lyric up to date behind the answer that just went to the screen: one request
-/// to Limusic, in the background, and `lyrics-updated` when what it holds differs.
-fn refresh_stale(state: &AppState, req: &LyricsRequest, cached: &Lyrics, age_secs: i64) {
-    if req.searched || !limusic_has_ids_like(&req.video_id) {
-        return;
-    }
-    let order = provider_order(state.db.get_setting("lyrics_providers").as_deref());
-    let prefer_words = state.db.get_setting("lyrics_prefer_words").as_deref() == Some("true");
-    let Some(kind) = recheck_due(cached, age_secs, &order, prefer_words) else { return };
-    // Stamped before the request leaves, not when it answers: every lyrics view asks for the song
-    // on its own, and the second one must find nothing due. It also makes this one request per
-    // song per day at most, whatever the answer.
-    state.db.touch_lyrics(&req.video_id, now_secs());
-    // Limusic's own lyric is asked about where it is filed, which needs no name; anything else
-    // asks whether Limusic has the song now, under this id or another upload of it.
-    let (ask_id, name) = match (kind, &cached.limusic_id) {
-        (Recheck::Revision, Some(filed)) => (filed.clone(), Vec::new()),
-        _ => (req.video_id.clone(), limusic_name(req)),
-    };
-    let (app, id, old) = (state.app.clone(), req.video_id.clone(), cached.clone());
-    tauri::async_runtime::spawn(async move {
-        let known = old.revision.filter(|_| kind == Recheck::Revision);
-        let answer = limusic_fetch(&ask_id, &name, known).await.map_err(|e| e.to_string());
-        if let Err(e) = &answer {
-            tracing::debug!(error = %e, "lyrics: Limusic recheck failed");
-        }
-        let state = app.state::<Arc<AppState>>();
-        if apply_recheck(&state.db, &id, kind, &old, answer, now_secs()) {
-            tracing::debug!(video_id = %id, "lyrics: cached lyric replaced");
-            let _ = app.emit("lyrics-updated", &id);
-        }
-    });
-}
-
-/// What `refresh_stale`'s request means for the cache. True when the lyrics on screen are no
-/// longer what the cache holds, so the views should ask again.
-fn apply_recheck(
-    db: &Db,
-    video_id: &str,
-    kind: Recheck,
-    old: &Lyrics,
-    answer: Result<Fresh, String>,
-    now: i64,
-) -> bool {
-    // Pinned, nudged, replaced or cleared while the request was away: not the row that was due.
-    let row = db
-        .get_lyrics(video_id, now, MISS_TTL_SECS)
-        .flatten()
-        .and_then(|json| serde_json::from_str::<Lyrics>(&json).ok());
-    if !row.is_some_and(|r| {
-        (r.pinned, r.offset_ms, &r.provider, r.revision)
-            == (old.pinned, old.offset_ms, &old.provider, old.revision)
-    }) {
-        return false;
-    }
-    match answer {
-        Err(_) => {
-            // Offline is not "Limusic doesn't have it": a week is too long to wait on that.
-            if kind == Recheck::Ask {
-                db.touch_lyrics(video_id, now - RECHECK_OTHER_SECS + RECHECK_LIMUSIC_SECS);
-            }
-            false
-        }
-        Ok(Fresh::Same) => false,
-        // A reviewer took Limusic's lyric down: the next look walks the list again.
-        Ok(Fresh::Gone) if kind == Recheck::Revision => {
-            db.delete_lyrics(video_id);
-            true
-        }
-        Ok(Fresh::Gone) => false,
-        Ok(Fresh::New(new)) => {
-            let mut new =
-                Lyrics { provider: "limusic".into(), pinned: old.pinned, ..unsync_flat(new) };
-            // A nudge was against the old timing: re-timed lines drop it.
-            if new.lines == old.lines {
-                new.offset_ms = old.offset_ms;
-            }
-            // A rename shows too: the credit is read when the service answers.
-            let changed =
-                new.lines != old.lines || new.source != old.source || new.authors != old.authors;
-            if let Ok(json) = serde_json::to_string(&new) {
-                db.put_lyrics(video_id, Some(&json), now);
-            }
-            changed
-        }
-    }
-}
-
 /// One provider on its own, uncached. `next()` only when that provider needs it (YouTube's browseId)
 /// or the length is unknown: the picker previews every provider at once, and they'd all ask.
 async fn preview(state: &AppState, req: LyricsRequest, id: &str) -> Result<Option<Lyrics>, String> {
     let Some((song, segments)) = song_of_video(state, &req).await else {
         return preview_as(state, req, id).await;
     };
-    // What `on_video` shows from this source, or the video's own when the song has none.
-    if id == "limusic" {
-        if let Some(own) = video_own(&req).await {
-            return Ok(Some(own));
-        }
-    }
     match preview_as(state, song, id).await? {
         Some(l) => Ok(Some(onto_video(l, &segments))),
         None => preview_as(state, req, id).await,
@@ -665,7 +500,6 @@ async fn ask(
 ) -> Result<Option<Lyrics>, String> {
     let e = |e: reqwest::Error| e.to_string();
     let hit = match id {
-        "limusic" => limusic_get(req).await.map_err(e),
         "unison" => unison_get(req).await.map_err(e),
         "lyricsplus" => lyricsplus_get(req).await.map_err(e),
         "lrcred" => lrcred_get(req).await.map_err(e),
@@ -732,15 +566,10 @@ fn unsync_flat(mut l: Lyrics) -> Lyrics {
 /// song's cache, its daily check, picks and nudges.
 async fn on_video(
     state: &AppState,
-    req: &LyricsRequest,
+    _req: &LyricsRequest,
     song: LyricsRequest,
     segments: &[innertube::Segment],
 ) -> (Option<Lyrics>, bool) {
-    if limusic_on(state) {
-        if let Some(own) = video_own(req).await {
-            return (Some(own), true);
-        }
-    }
     let song = Box::pin(cached_or_fetched(state, song)).await;
     // Without a segment map (YouTube pairs some only on the album page) the copy keeps the song's
     // timing. It is cached under the video so a nudge there has a row of its own (`set_offset`).
@@ -748,17 +577,7 @@ async fn on_video(
     (song.map(|l| onto_video(l, segments)), cache)
 }
 
-/// A Limusic lyric synced on this video itself, asked for by id alone: by name the service could
-/// answer with the song, which is timed to the song.
-async fn video_own(req: &LyricsRequest) -> Option<Lyrics> {
-    match limusic_fetch(&req.video_id, &[], None).await {
-        Ok(Fresh::New(l)) => Some(Lyrics { provider: "limusic".into(), ..unsync_flat(l) }),
-        _ => None,
-    }
-}
-
-/// What a music video's cache row may hold and still be shown: its own Limusic lyric, or a source
-/// picked or nudged for it. Anything else was found for the video alone, before its song was known.
+/// What a music video's cache row may hold and still be shown: a source picked or nudged for it.
 fn kept_on_video(l: &Lyrics) -> bool {
     l.pinned || l.limusic_id.is_some()
 }
@@ -811,8 +630,7 @@ async fn fetch(state: &AppState, mut req: LyricsRequest) -> (Option<Lyrics>, boo
         tracing::debug!(error = %e, "lyrics: next() failed");
     }
     let (req, next) = (&req, &next);
-    let cacheable =
-        |id: &str| req.duration.is_some() || matches!(id, "youtube" | "unison" | "limusic");
+    let cacheable = |id: &str| req.duration.is_some() || matches!(id, "youtube" | "unison");
     let prefer_words = state.db.get_setting("lyrics_prefer_words").as_deref() == Some("true");
 
     // Provider i starts at i × STAGGER instead of after provider i-1 answers (#482): a song with no
@@ -843,7 +661,6 @@ async fn fetch(state: &AppState, mut req: LyricsRequest) -> (Option<Lyrics>, boo
         );
         match answer {
             Ok(Some(l)) if settles(&l, prefer_words) => {
-                send_hint(state, req, &l);
                 return (Some(l), cacheable(id));
             }
             Ok(Some(l)) if l.synced => {
@@ -859,7 +676,6 @@ async fn fetch(state: &AppState, mut req: LyricsRequest) -> (Option<Lyrics>, boo
     }
     match lines.or(plain) {
         Some(l) => {
-            send_hint(state, req, &l);
             let cache = cacheable(&l.provider);
             (Some(l), cache)
         }
@@ -867,21 +683,13 @@ async fn fetch(state: &AppState, mut req: LyricsRequest) -> (Option<Lyrics>, boo
     }
 }
 
-/// The switched-on providers with the `STAGGER` slot each starts in. Limusic takes none: the source
-/// after it starts alongside it, or every song Limusic doesn't hold yet would reach the others
-/// 300 ms later than it did before Limusic was first in the list.
+/// The switched-on providers with the `STAGGER` slot each starts in.
 fn start_slots(order: Vec<(&'static str, bool)>) -> Vec<(&'static str, u32)> {
-    let mut slot = 0;
     order
         .into_iter()
         .filter(|(_, on)| *on)
-        .map(|(id, _)| {
-            let at = slot;
-            if id != "limusic" {
-                slot += 1;
-            }
-            (id, at)
-        })
+        .enumerate()
+        .map(|(slot, (id, _))| (id, slot as u32))
         .collect()
 }
 
@@ -1286,169 +1094,6 @@ fn now_secs() -> i64 {
 /// `Err`: neither is the provider saying it has no lyrics.
 async fn get_json(rb: reqwest::RequestBuilder) -> Result<serde_json::Value, reqwest::Error> {
     rb.timeout(Duration::from_secs(8)).send().await?.error_for_status()?.json().await
-}
-
-/// Limusic Lyrics (`lyrics.limusic.app`): our own word-timed lyrics, filed by video id. `origin`
-/// says where a lyric came from; the ones mirrored from another provider keep its name in `via`,
-/// shown in the source picker, since Unison's licence (ODbL) asks for attribution. Its lines carry
-/// the singer (`agent`) and background vocals (`bg`), which the lyrics view draws (`lyricvoices.ts`).
-const LIMUSIC_URL: &str = "";
-
-const LIMUSIC_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// Disabled in Equinox Desktop: never points at upstream Limusic servers.
-pub(crate) fn limusic_root() -> String {
-    String::new()
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub(crate) struct LimusicAnswer {
-    /// Kept a string: a value a newer server adds must not fail the parse.
-    #[serde(default)]
-    pub origin: String,
-    #[serde(default)]
-    pub revision: Option<i64>,
-    /// Handles, for `origin: "community"` only.
-    #[serde(default)]
-    pub authors: Vec<String>,
-    pub lines: Vec<LyricLine>,
-    /// The id the lyric is filed under, which is another upload's when the song's own had none.
-    #[serde(default)]
-    pub video_id: String,
-    /// Absent from a lyric that names no singer, and from a server from before names.
-    #[serde(default)]
-    pub singers: BTreeMap<String, String>,
-    /// A contributor marked the song as having no lyrics; `lines` is empty then.
-    #[serde(default)]
-    pub instrumental: bool,
-}
-
-/// What Limusic says about a song.
-#[derive(Debug)]
-enum Fresh {
-    /// Still the revision that was named (a 304).
-    Same,
-    /// No lyric for the song.
-    Gone,
-    New(Lyrics),
-}
-
-/// A song the server can know: not a local file, and an id that can go into the path as it is.
-fn limusic_has_ids_like(id: &str) -> bool {
-    !id.is_empty()
-        && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
-        && !crate::local::is_local_song(id)
-}
-
-/// The song's name, which lets Limusic answer with another upload's lyric when this id has none:
-/// title, artist and length, or nothing while the length is unknown (it could be any version).
-/// The length is whole seconds, so every listener's request is the same edge-cached URL.
-fn limusic_name(req: &LyricsRequest) -> Vec<(&'static str, String)> {
-    match req.duration.filter(|d| d.is_finite() && *d > 0.0) {
-        Some(d) => vec![
-            ("title", req.title.trim().to_owned()),
-            ("artist", req.artists.trim().to_owned()),
-            ("duration", d.round().to_string()),
-        ],
-        None => Vec::new(),
-    }
-}
-
-/// The id Limusic files the song's lyric under (`Lyrics::limusic_id`), from the cached lyric, or the
-/// song's own. What votes, reports and the editor send, so they reach the lyric on screen.
-pub(crate) fn filed_id(state: &AppState, video_id: &str) -> String {
-    state
-        .db
-        .get_lyrics(video_id, now_secs(), MISS_TTL_SECS)
-        .flatten()
-        .and_then(|json| serde_json::from_str::<Lyrics>(&json).ok())
-        .and_then(|l| l.limusic_id)
-        .unwrap_or_else(|| video_id.to_owned())
-}
-
-/// By video id, falling back to the song's name: a typed search or a local file has neither that
-/// the server knows.
-async fn limusic_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Error> {
-    if req.searched || !limusic_has_ids_like(&req.video_id) {
-        return Ok(None);
-    }
-    Ok(match limusic_fetch(&req.video_id, &limusic_name(req), None).await? {
-        Fresh::New(l) => Some(l),
-        Fresh::Same | Fresh::Gone => None,
-    })
-}
-
-/// The song's lyric, or with `known` (the revision the cache holds) only whether it moved: the
-/// revision is the answer's ETag, so an unchanged lyric costs a 304 off Cloudflare's edge.
-async fn limusic_fetch(
-    _id: &str,
-    _name: &[(&str, String)],
-    _known: Option<i64>,
-) -> Result<Fresh, reqwest::Error> {
-    Ok(Fresh::Gone)
-}
-
-pub(crate) fn limusic_to_lyrics(a: LimusicAnswer) -> Option<Lyrics> {
-    let via = matches!(a.origin.as_str(), "unison" | "boidu" | "lyricsplus")
-        .then(|| provider_name(&a.origin).to_string());
-    // The service sends five at most; no more than that is ever kept or shown.
-    let authors = a.authors.into_iter().filter(|h| !h.trim().is_empty()).take(5).collect();
-    let singers = a.singers;
-    // Instrumental settles the walk, so the providers below never put another song's words on it.
-    let parsed = match a.instrumental {
-        true => Lyrics { source: "Limusic".into(), instrumental: true, ..Default::default() },
-        false => from_parsed("Limusic", a.lines)?,
-    };
-    Some(Lyrics { revision: a.revision, authors, via, singers, ..parsed })
-}
-
-/// Disabled in Equinox Desktop so hints are never sent to Limusic servers.
-fn limusic_on(_state: &AppState) -> bool {
-    false
-}
-
-/// Whether to tell Limusic about lyrics we just got from a provider it mirrors. Word-timed only,
-/// which is all it stores; never for a search (not the video's own lyrics) or a local file; and
-/// not when the user has switched the Limusic source off, which is the off switch.
-fn hint_due(l: &Lyrics, limusic_on: bool, req: &LyricsRequest) -> bool {
-    matches!(l.provider.as_str(), "unison" | "lyricsplus")
-        && word_timed(l)
-        && limusic_on
-        && !req.searched
-        && !crate::local::is_local_song(&req.video_id)
-}
-
-/// Fire and forget: one small POST per song per install (the hit is cached after), the answer is
-/// ignored and a failure is only logged. It never holds up the lyrics.
-fn send_hint(state: &AppState, req: &LyricsRequest, l: &Lyrics) {
-    if !hint_due(l, limusic_on(state), req) {
-        return;
-    }
-    let mut body = serde_json::json!({
-        "video_id": req.video_id,
-        "provider": l.provider,
-        "title": req.title,
-        "artist": req.artists,
-    });
-    if let Some(album) = req.album.as_deref().filter(|a| !a.is_empty()) {
-        body["album"] = album.into();
-    }
-    if let Some(d) = req.duration.filter(|d| *d > 0.0) {
-        body["duration"] = d.into();
-    }
-    let url = format!("{}/v1/hints", limusic_root().trim_end_matches('/'));
-    tauri::async_runtime::spawn(async move {
-        let sent = crate::http::client()
-            .post(url)
-            .header("User-Agent", LRCLIB_UA)
-            .timeout(Duration::from_secs(8))
-            .json(&body)
-            .send()
-            .await;
-        if let Err(e) = sent {
-            tracing::debug!(error = %e, "lyrics: Limusic hint failed");
-        }
-    });
 }
 
 /// Unison, Better Lyrics' crowdsourced lyrics (#342). Read-only: a vote is a request signed with a
@@ -2600,69 +2245,6 @@ mod tests {
         );
     }
 
-    /// The server's answer with singers (`agent`), background vocals (`bg`) and an `origin` this
-    /// app has never heard of: all must parse. Attribution names the mirrored provider.
-    #[test]
-    fn limusic_answer_keeps_singers_and_ignores_what_it_does_not_know() {
-        let json = |origin: &str| {
-            format!(
-                r#"{{"video_id":"FkxEE7wZ83c","origin":"{origin}","revision":3,"lines":[
-                {{"time_ms":1000,"end_time_ms":2500,"text":"Baby love","agent":"v1","words":[
-                  {{"text":"Baby ","start_ms":1000,"end_ms":1500,"bg":false}},
-                  {{"text":"love","start_ms":1500,"end_ms":2500,"bg":true}}]}},
-                {{"time_ms":3000,"text":"(oh)","agent":"v2","romanized":"oh"}}],
-                "singers":{{"v1":"Lady Gaga"}}}}"#
-            )
-        };
-        let read = |origin: &str| {
-            let a = serde_json::from_str::<LimusicAnswer>(&json(origin)).unwrap();
-            limusic_to_lyrics(a).unwrap()
-        };
-        let l = read("community");
-        assert!(l.synced);
-        assert_eq!(l.source, "Limusic");
-        assert_eq!(l.lines.len(), 2);
-        assert_eq!(l.lines[0].words.as_ref().unwrap()[1].end_ms, 2500);
-        assert_eq!(l.lines[1].romanized.as_deref(), Some("oh"));
-        assert_eq!(l.lines[0].agent.as_deref(), Some("v1"));
-        let words = l.lines[0].words.as_ref().unwrap();
-        assert!(!words[0].bg && words[1].bg);
-        assert_eq!(l.via, None);
-        // The names come through, and go into the cache with the lyric.
-        assert_eq!(l.singers.get("v1").map(String::as_str), Some("Lady Gaga"));
-        let cached = serde_json::to_value(&l).unwrap();
-        assert_eq!(cached["singers"]["v1"], "Lady Gaga");
-        let back: Lyrics = serde_json::from_value(cached).unwrap();
-        assert_eq!(back.singers, l.singers);
-        let boidu = read("boidu");
-        assert_eq!((boidu.source.as_str(), boidu.via.as_deref()), ("Limusic", Some("Boidu")));
-        assert_eq!(read("unison").via.as_deref(), Some("Unison"));
-        assert_eq!(read("lyricsplus").via.as_deref(), Some("LyricsPlus"));
-        assert_eq!(read("something-new").via, None);
-        assert_eq!(l.revision, Some(3));
-        assert!(l.authors.is_empty(), "no authors in the answer, none kept");
-        let credited: LimusicAnswer = serde_json::from_str(
-            r#"{"origin":"community","revision":4,"authors":["carla","","moss_fern","a","b","c","d"],
-            "lines":[{"time_ms":1,"text":"x","words":[{"text":"x","start_ms":1,"end_ms":9}]}]}"#,
-        )
-        .unwrap();
-        let l = limusic_to_lyrics(credited).unwrap();
-        assert_eq!(l.authors, ["carla", "moss_fern", "a", "b", "c"], "five at most, no blanks");
-        assert!(l.singers.is_empty(), "no names in the answer, none kept");
-        assert!(serde_json::to_value(&l).unwrap().get("singers").is_none(), "nor cached");
-        let json = serde_json::to_string(&l).unwrap();
-        assert_eq!(serde_json::from_str::<Lyrics>(&json).unwrap().authors, l.authors, "cached");
-        let empty = LimusicAnswer { origin: "community".into(), ..Default::default() };
-        assert!(limusic_to_lyrics(empty).is_none());
-        let marked: LimusicAnswer = serde_json::from_str(
-            r#"{"origin":"community","revision":5,"authors":["carla"],"lines":[],"instrumental":true}"#,
-        )
-        .unwrap();
-        let l = limusic_to_lyrics(marked).unwrap();
-        assert!(l.instrumental && l.lines.is_empty() && settles(&l, true));
-        assert_eq!((l.source.as_str(), l.revision, l.authors.len()), ("Limusic", Some(5), 1));
-    }
-
     /// `agent` and `bg` came later than the lyrics cache: what is stored without them still reads,
     /// and a lyric that has neither is written exactly as it was before they existed.
     #[test]
@@ -2756,222 +2338,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_cached_lyric_is_rechecked_when_it_is_old_enough_and_limusic_could_win() {
-        const DAY: i64 = 24 * 3600;
-        let order = provider_order(None);
-        let due = |l: &Lyrics, age| recheck_due(l, age, &order, false);
-        // Limusic's own: by revision, after a day.
-        let ours = cached("limusic", true);
-        assert_eq!(due(&ours, DAY - 1), None);
-        assert_eq!(due(&ours, DAY + 1), Some(Recheck::Revision));
-        // Anything else: after a week.
-        let theirs = cached("lrclib", false);
-        assert_eq!(due(&theirs, 6 * DAY), None);
-        assert_eq!(due(&theirs, 7 * DAY + 1), Some(Recheck::Ask));
-        // Another source pinned (picked by hand, or nudged) is never touched, whatever its age.
-        let pinned = Lyrics { pinned: true, ..cached("lrclib", true) };
-        assert_eq!(due(&pinned, 400 * DAY), None);
-        // Limusic pinned still follows its revisions (#722).
-        let pinned = Lyrics { pinned: true, ..ours.clone() };
-        assert_eq!(due(&pinned, DAY - 1), None);
-        assert_eq!(due(&pinned, DAY + 1), Some(Recheck::Revision));
-        // The Limusic source switched off is the off switch for this too.
-        let off = provider_order(Some("-limusic"));
-        assert_eq!(recheck_due(&ours, 9 * DAY, &off, false), None);
-        assert_eq!(recheck_due(&theirs, 9 * DAY, &off, false), None);
-        // Below a source whose synced lyric a fresh walk would stop at, Limusic can't win.
-        let below = provider_order(Some("lrclib,limusic"));
-        assert_eq!(recheck_due(&theirs, 9 * DAY, &below, false), None);
-        // Unless that lyric is one the walk would not have stopped at: line-synced with word
-        // timing preferred, or plain.
-        assert_eq!(recheck_due(&theirs, 9 * DAY, &below, true), Some(Recheck::Ask));
-        let plain = Lyrics { synced: false, ..cached("lrclib", false) };
-        assert_eq!(recheck_due(&plain, 9 * DAY, &below, false), Some(Recheck::Ask));
-        // A row from before the provider was kept.
-        assert_eq!(due(&cached("", false), 9 * DAY), Some(Recheck::Ask));
-    }
-
-    #[test]
-    fn a_recheck_replaces_the_cache_only_for_a_newer_or_new_answer() {
-        const NOW: i64 = 1_000_000;
-        let path = std::env::temp_dir().join("limusic-lyrics-recheck-test.sqlite");
-        std::fs::remove_file(&path).ok();
-        let db = Db::open(&path).unwrap();
-        let put = |id: &str, l: &Lyrics| {
-            db.put_lyrics(id, Some(&serde_json::to_string(l).unwrap()), 5);
-        };
-        let row = |id: &str| {
-            db.get_lyrics_row(id, NOW, MISS_TTL_SECS)
-                .map(|(json, at)| (serde_json::from_str::<Lyrics>(&json.unwrap()).unwrap(), at))
-        };
-        let ours = Lyrics { revision: Some(3), ..cached("limusic", true) };
-        let newer = || Lyrics {
-            revision: Some(4),
-            lines: vec![
-                LyricLine::simple(Some(7), "b".into()),
-                LyricLine::simple(Some(9), "c".into()),
-            ],
-            ..cached("Limusic", true)
-        };
-
-        // Unchanged (a 304), or no answer: the row stays as it is.
-        put("same", &ours);
-        assert!(!apply_recheck(&db, "same", Recheck::Revision, &ours, Ok(Fresh::Same), NOW));
-        assert!(!apply_recheck(&db, "same", Recheck::Revision, &ours, Err("x".into()), NOW));
-        assert_eq!(row("same").unwrap().0.revision, Some(3));
-
-        // A newer revision replaces it, and the views are told.
-        assert!(apply_recheck(&db, "same", Recheck::Revision, &ours, Ok(Fresh::New(newer())), NOW));
-        let (l, at) = row("same").unwrap();
-        assert_eq!(
-            (l.revision, l.provider.as_str(), l.lines[0].text.as_str(), at),
-            (Some(4), "limusic", "b", NOW)
-        );
-
-        // The same lines, credited to a new name: the footer is redrawn.
-        let renamed = Lyrics { authors: vec!["carla".into()], ..row("same").unwrap().0 };
-        let was = row("same").unwrap().0;
-        assert!(apply_recheck(&db, "same", Recheck::Revision, &was, Ok(Fresh::New(renamed)), NOW));
-        assert_eq!(row("same").unwrap().0.authors, ["carla"]);
-
-        // The same lines under a revision the old row didn't know: kept, nothing to redraw.
-        let unnumbered = Lyrics { revision: None, ..ours.clone() };
-        put("old-row", &unnumbered);
-        let again = Lyrics { source: "limusic".into(), ..ours.clone() };
-        assert!(!apply_recheck(
-            &db,
-            "old-row",
-            Recheck::Revision,
-            &unnumbered,
-            Ok(Fresh::New(again)),
-            NOW
-        ));
-        assert_eq!(row("old-row").unwrap().0.revision, Some(3));
-
-        // Taken down: forgotten, so the next look walks the list.
-        put("gone", &ours);
-        assert!(apply_recheck(&db, "gone", Recheck::Revision, &ours, Ok(Fresh::Gone), NOW));
-        assert!(row("gone").is_none());
-
-        // Another source's lyric: a miss leaves it, a hit replaces it, no answer asks again in a day.
-        let theirs = cached("lrclib", false);
-        put("other", &theirs);
-        assert!(!apply_recheck(&db, "other", Recheck::Ask, &theirs, Ok(Fresh::Gone), NOW));
-        assert_eq!(row("other").unwrap().0.provider, "lrclib");
-        assert!(!apply_recheck(&db, "other", Recheck::Ask, &theirs, Err("offline".into()), NOW));
-        assert_eq!(row("other").unwrap().1, NOW - RECHECK_OTHER_SECS + RECHECK_LIMUSIC_SECS);
-        assert!(apply_recheck(&db, "other", Recheck::Ask, &theirs, Ok(Fresh::New(newer())), NOW));
-        assert_eq!(row("other").unwrap().0.provider, "limusic");
-
-        // Pinned or nudged while the request was away: the answer is dropped.
-        put("pinned", &Lyrics { pinned: true, offset_ms: 120, ..ours.clone() });
-        assert!(!apply_recheck(
-            &db,
-            "pinned",
-            Recheck::Revision,
-            &ours,
-            Ok(Fresh::New(newer())),
-            NOW
-        ));
-        assert!(!apply_recheck(&db, "pinned", Recheck::Revision, &ours, Ok(Fresh::Gone), NOW));
-        let (l, _) = row("pinned").unwrap();
-        assert_eq!((l.revision, l.offset_ms), (Some(3), 120));
-        // Picked by hand, then edited on the service (#722): the new revision keeps the pin, and
-        // drops the nudge only when the lines moved.
-        let picked = Lyrics { pinned: true, offset_ms: 120, ..ours.clone() };
-        put("picked", &picked);
-        let renamed = Lyrics { authors: vec!["carla".into()], ..ours.clone() };
-        assert!(apply_recheck(
-            &db,
-            "picked",
-            Recheck::Revision,
-            &picked,
-            Ok(Fresh::New(renamed)),
-            NOW
-        ));
-        let (l, _) = row("picked").unwrap();
-        assert_eq!((l.pinned, l.offset_ms), (true, 120));
-        assert!(apply_recheck(&db, "picked", Recheck::Revision, &l, Ok(Fresh::New(newer())), NOW));
-        let (l, _) = row("picked").unwrap();
-        assert_eq!((l.revision, l.pinned, l.offset_ms), (Some(4), true, 0));
-        // Taken down: the pin goes with it, the next look walks the list.
-        assert!(apply_recheck(&db, "picked", Recheck::Revision, &l, Ok(Fresh::Gone), NOW));
-        assert!(row("picked").is_none());
-        // Cleared meanwhile: nothing comes back.
-        assert!(!apply_recheck(
-            &db,
-            "cleared",
-            Recheck::Ask,
-            &theirs,
-            Ok(Fresh::New(newer())),
-            NOW
-        ));
-        assert!(row("cleared").is_none());
-
-        // The stamp moves without the lyric, and a "no lyrics" verdict keeps its own.
-        db.put_lyrics("miss", None, 5);
-        db.touch_lyrics("miss", 99);
-        db.touch_lyrics("same", 99);
-        assert_eq!(db.get_lyrics_row("miss", 6, MISS_TTL_SECS), Some((None, 5)));
-        assert_eq!(row("same").unwrap().1, 99);
-        std::fs::remove_file(&path).ok();
-    }
-
-    /// Against a local copy of the service, on a song of its own (the environment of
-    /// `limusic::tests::local_service`).
-    #[tokio::test]
-    #[ignore = "needs a local lyrics server"]
-    async fn local_service_recheck() {
-        let admin = std::env::var("LIMUSIC_TEST_ADMIN").unwrap();
-        let published = crate::limusic::publish_for_test(&admin, "DDDDDDDDDDD").await;
-        let Fresh::New(l) = limusic_fetch("DDDDDDDDDDD", &[], None).await.unwrap() else {
-            panic!("the song has a lyric");
-        };
-        let revision = l.revision.expect("the answer names its revision");
-        assert_eq!(revision, published);
-        assert_eq!(l.limusic_id.as_deref(), Some("DDDDDDDDDDD"));
-        // Another upload of the song, which has no lyric of its own: found by name, and the
-        // answer says where the lyric is filed. No length, no name: it could be any version.
-        let name = |d: &str| {
-            [
-                ("title", "a test song".into()),
-                ("artist", "A test artist".into()),
-                ("duration", d.into()),
-            ]
-        };
-        let Ok(Fresh::New(twin)) = limusic_fetch("TTTTTTTTTTT", &name("201"), None).await else {
-            panic!("another upload of the song has its lyric");
-        };
-        assert_eq!(
-            (twin.limusic_id.as_deref(), twin.revision),
-            (Some("DDDDDDDDDDD"), Some(revision))
-        );
-        assert!(matches!(limusic_fetch("TTTTTTTTTTT", &name("205"), None).await, Ok(Fresh::Gone)));
-        assert!(matches!(limusic_fetch("TTTTTTTTTTT", &[], None).await, Ok(Fresh::Gone)));
-        assert!(matches!(limusic_fetch("DDDDDDDDDDD", &[], Some(revision)).await, Ok(Fresh::Same)));
-        assert!(matches!(
-            limusic_fetch("DDDDDDDDDDD", &[], Some(revision - 1)).await,
-            Ok(Fresh::New(_))
-        ));
-        assert!(matches!(limusic_fetch("ZZZZZZZZZZZ", &[], None).await, Ok(Fresh::Gone)));
-        assert!(matches!(limusic_fetch("ZZZZZZZZZZZ", &[], Some(1)).await, Ok(Fresh::Gone)));
-    }
-
-    #[test]
-    fn limusic_holds_no_source_back() {
-        let slots = |s| start_slots(provider_order(s));
-        assert_eq!(slots(None)[..3], [("limusic", 0), ("unison", 0), ("lyricsplus", 1)]);
-        // Lower down it shares the slot of the source after it; switched off it isn't asked.
-        assert_eq!(
-            slots(Some("unison,limusic,lyricsplus"))[..3],
-            [("unison", 0), ("limusic", 1), ("lyricsplus", 1)]
-        );
-        assert_eq!(
-            slots(Some("-limusic,unison,lyricsplus"))[..2],
-            [("unison", 0), ("lyricsplus", 1)]
-        );
-    }
 
     #[test]
     fn hints_go_out_for_mirrored_word_timed_lyrics_only() {

@@ -33,8 +33,6 @@
 	import { playback, prefs, toast, ui } from '$lib/player.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 	import { thumb } from '$lib/thumb';
-	import LastFmIcon from '$lib/components/LastFmIcon.svelte';
-	import { connectLastfm, disconnectLastfm, lastfm } from '$lib/lastfm.svelte';
 	import {
 		METABRAINZ_PROFILE,
 		connectListenBrainz,
@@ -89,19 +87,9 @@
 		await api.setSetting(key, settings[key]).catch((e) => toast.error(String(e)));
 	}
 
-	// --- The account card: avatar and counts off the user's public profile ---
-	let profile = $state<api.LastfmProfile | null>(null);
-	$effect(() => {
-		const name = lastfm.connected ? lastfm.username : null;
-		profile = null;
-		if (!name) return;
-		api.lastfmProfile()
-			.then((p) => lastfm.username === name && (profile = p))
-			.catch(() => {});
-	});
 	// --- ListenBrainz: token auth, listen count off the public API ---
-	// Connection state comes from Titlebar's single `watchListenBrainz` subscription
-	// (same as Last.fm's `watchLastfm`): a second subscription here would double the toasts.
+	// Connection state comes from Titlebar's single `watchListenBrainz` subscription:
+	// a second subscription here would double the toasts.
 	let lbProfile = $state<api.ListenBrainzProfile | null>(null);
 	let lbToken = $state('');
 	let lbCustom = $state(false); // the URL field only exists while this is on
@@ -127,23 +115,6 @@
 		connectListenBrainz(lbToken.trim(), lbCustom ? lbUrl.trim() : '');
 	}
 	const num = (n: number) => n.toLocaleString(currentLocale.id);
-	const since = $derived(
-		profile?.since
-			? new Date(profile.since * 1000).toLocaleDateString(currentLocale.id, {
-					month: 'long',
-					year: 'numeric'
-				})
-			: null
-	);
-	const STATS = $derived(
-		profile
-			? [
-					{ label: t('settings.scrobbling.stat_scrobbles'), value: profile.scrobbles },
-					{ label: t('settings.scrobbling.stat_artists'), value: profile.artists },
-					{ label: t('settings.scrobbling.stat_tracks'), value: profile.tracks }
-				]
-			: []
-	);
 
 	// --- The track the preview shows ---
 	// "Edit scrobble" in a track menu picks one; otherwise the one playing; otherwise a stand-in that
@@ -216,7 +187,7 @@
 	// One line under the mock saying whether this play counts and when. The first reason that
 	// applies wins: nothing else matters if neither account is connected.
 	const status = $derived.by(() => {
-		if (!lastfm.connected && !listenbrainz.connected)
+		if (!listenbrainz.connected)
 			return t('settings.scrobbling.status_disconnected');
 		if (!cfg.enabled) return t('settings.scrobbling.status_paused');
 		if (preview?.skip === 'edit') return t('settings.scrobbling.status_skip_edit');
@@ -229,9 +200,7 @@
 			? t('settings.scrobbling.status_done', { time: fmt(at) })
 			: t('settings.scrobbling.status_at', { time: fmt(at) });
 	});
-	const sending = $derived(
-		(lastfm.connected || listenbrainz.connected) && cfg.enabled && !preview?.skip
-	);
+	const sending = $derived(listenbrainz.connected && cfg.enabled && !preview?.skip);
 
 	// --- Editing one track (#404) ---
 	let editing = $state(false);
@@ -367,69 +336,7 @@
 <div class="flex min-h-0 flex-1 max-lg:flex-col">
 	<div class="min-w-0 flex-1 overflow-y-auto px-6 py-5">
 		<section class={GROUP}>
-			<!-- The account, the way Last.fm's own profile header shows it: avatar, name, and the
-			     three counts under it. -->
-			<div data-settings-card class="mb-2.5 overflow-hidden rounded-xl border bg-card">
-				<div class="flex items-center gap-3.5 px-4 py-4">
-					<div
-						class="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted ring-1 ring-border"
-					>
-						{#if lastfm.connected && profile?.image}
-							<img src={profile.image} alt="" class="size-full object-cover" draggable="false" />
-						{:else if lastfm.connected && lastfm.username}
-							<span class="text-base font-semibold text-muted-foreground uppercase">
-								{lastfm.username[0]}
-							</span>
-						{:else}
-							<LastFmIcon class="h-5 w-5 text-muted-foreground" />
-						{/if}
-					</div>
-					<div class="min-w-0 flex-1">
-						{#if lastfm.connected}
-							<button
-								type="button"
-								class="flex max-w-full cursor-pointer items-center gap-1.5 text-left hover:underline disabled:cursor-default disabled:no-underline"
-								disabled={!profile?.url}
-								onclick={() => profile?.url && api.openExternal(profile.url)}
-								title={t('settings.scrobbling.open_profile')}
-							>
-								<span class="truncate text-sm font-semibold">{lastfm.username}</span>
-								{#if profile?.url}
-									<HugeiconsIcon icon={LinkSquare02Icon} size={13} class="shrink-0 text-muted-foreground" />
-								{/if}
-							</button>
-							<p class="truncate text-xs text-muted-foreground">
-								{since
-									? t('settings.scrobbling.since', { date: since })
-									: t('integrations.lastfm_scrobbling_as', { user: lastfm.username ?? '' })}
-							</p>
-						{:else}
-							<p class="text-sm font-semibold">Last.fm</p>
-							<p class="text-xs text-muted-foreground">
-								{lastfm.connecting
-									? t('settings.scrobbling.account_connecting')
-									: t('settings.scrobbling.account_disconnected')}
-							</p>
-						{/if}
-					</div>
-					{@render accountButton()}
-				</div>
-				{#if lastfm.connected && STATS.length}
-					<div class="grid grid-cols-3 divide-x divide-border/60 border-t border-border/60">
-						{#each STATS as s (s.label)}
-							<div class="min-w-0 px-4 py-2.5">
-								<div
-									class="truncate text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase"
-								>
-									{s.label}
-								</div>
-								<div class="truncate text-base font-semibold tabular-nums">{num(s.value)}</div>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</div>
-			<!-- ListenBrainz: same plays, second service. Token auth instead of the browser flow. -->
+			<!-- ListenBrainz account card. -->
 			<div data-settings-card class="mb-2.5 overflow-hidden rounded-xl border bg-card">
 				<div class="flex items-center gap-3.5 px-4 py-4">
 					<div
@@ -938,21 +845,6 @@
 	</aside>
 </div>
 
-{#snippet accountButton()}
-	{#if lastfm.connected}
-		<Button variant="ghost" size="sm" class="text-destructive hover:text-destructive" onclick={disconnectLastfm}>
-			{t('integrations.disconnect')}
-		</Button>
-	{:else if lastfm.connecting}
-		<!-- Cancels the browser authorization, same as a second click on the titlebar button. -->
-		<Button variant="ghost" size="sm" class="gap-1.5" onclick={disconnectLastfm}>
-			<LimusicLoader class="size-4" />
-			{t('common.cancel')}
-		</Button>
-	{:else}
-		<Button size="sm" onclick={connectLastfm}>{t('settings.scrobbling.connect')}</Button>
-	{/if}
-{/snippet}
 {#snippet lbAccountButton()}
 	{#if listenbrainz.connected}
 		<Button variant="ghost" size="sm" class="text-destructive hover:text-destructive" onclick={disconnectListenBrainz}>

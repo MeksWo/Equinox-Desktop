@@ -9,7 +9,7 @@ const eq = (a: string, b: string, msg: string) => {
 	if (a !== b) throw new Error(`${msg}: ${a} !== ${b}`);
 };
 
-const p = '/opt/limusic.AppImage';
+const p = '/opt/equinox.AppImage';
 eq(desktopBinding(p, false, 'play_pause', 'Ctrl+Alt+Space'), `${p} --hotkey play_pause`, 'plain');
 eq(desktopBinding(p, true, 'mute', undefined), `${p} --hotkey mute`, 'unbound on Hyprland');
 eq(

@@ -10,15 +10,15 @@ function eq(got: unknown, want: unknown, what: string): void {
 
 const room = (server: string, code: string) => ({ server, code });
 
-eq(makeInviteLink('', 'K7QX2M'), 'https://limusic.app/listen/#K7QX2M', 'default server link');
+eq(makeInviteLink('', 'K7QX2M'), 'equinox://listen/K7QX2M', 'default server link');
 eq(
 	makeInviteLink('wss://sync.example.com/ws', 'K7QX2M'),
-	'https://limusic.app/listen/#K7QX2M@sync.example.com',
+	'equinox://listen/K7QX2M%40sync.example.com',
 	'self-hosted link carries the host'
 );
 eq(makeInviteLink('', ''), '', 'no room, no link');
 
-// Every server shape survives the link, in both forms.
+// Every server shape survives the link.
 for (const server of [
 	'',
 	'wss://sync.example.com/ws',
@@ -27,32 +27,29 @@ for (const server of [
 	'wss://h.example/proxy/ws'
 ]) {
 	const link = makeInviteLink(server, 'K7QX2M');
-	eq(parseInviteLink(link), room(server, 'K7QX2M'), `https round trip ${server}`);
-	const deep = 'limusic://listen/' + encodeURIComponent(makeInvite(server, 'K7QX2M'));
-	eq(parseInviteLink(deep), room(server, 'K7QX2M'), `limusic:// round trip ${server}`);
+	eq(parseInviteLink(link), room(server, 'K7QX2M'), `equinox:// round trip ${server}`);
+	const deep = 'equinox://listen/' + encodeURIComponent(makeInvite(server, 'K7QX2M'));
+	eq(parseInviteLink(deep), room(server, 'K7QX2M'), `encoded equinox:// round trip ${server}`);
 }
 
-eq(parseInviteLink('  LIMUSIC://listen/k7qx2m/ '), room('', 'K7QX2M'), 'case, trailing slash, spaces');
-eq(parseInviteLink('https://limusic.app/listen#k7qx2m'), room('', 'K7QX2M'), 'no slash before #');
+eq(parseInviteLink('  EQUINOX://listen/k7qx2m/ '), room('', 'K7QX2M'), 'case, trailing slash, spaces');
 
 for (const bad of [
 	'',
 	'K7QX2M',
 	'https://music.youtube.com/watch?v=dQw4w9WgXcQ',
-	'https://limusic.app/listen/',
-	'https://limusic.app/listen/#',
-	'https://evil.example/listen/#K7QX2M',
-	'limusic://other/K7QX2M',
-	'limusic://listen',
-	'limusic://listen/a/b',
-	'limusic://listen/%E0%A4%A'
+	'https://example.com/listen/',
+	'equinox://other/K7QX2M',
+	'equinox://listen',
+	'equinox://listen/a/b',
+	'equinox://listen/%E0%A4%A'
 ])
 	eq(parseInviteLink(bad), null, `not a room link: ${bad}`);
 
 // The Join field takes a pasted link as well as a code, and never reads a URL as a code.
 eq(parseInvite('k7qx2m'), room('', 'K7QX2M'), 'bare code');
 eq(parseInvite('k7qx2m@sync.example.com'), room('wss://sync.example.com/ws', 'K7QX2M'), 'CODE@host');
-eq(parseInvite('https://limusic.app/listen/#K7QX2M'), room('', 'K7QX2M'), 'pasted link');
+eq(parseInvite('equinox://listen/K7QX2M'), room('', 'K7QX2M'), 'pasted link');
 eq(parseInvite('https://music.youtube.com/'), null, 'other URL');
 
 console.log('ok');

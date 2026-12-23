@@ -41,9 +41,9 @@ const PREVIOUS_RUN_CHARS: usize = 20_000;
 /// reported as `set` instead of printed.
 const ENV_KEYS: &[&str] = &[
     "RUST_LOG",
-    "LIMUSIC_MPV_LOG",
-    "LIMUSIC_PROXY",
-    "LIMUSIC_DISABLED_CLIENTS",
+    "EQUINOX_MPV_LOG",
+    "EQUINOX_PROXY",
+    "EQUINOX_DISABLED_CLIENTS",
     "WEBKIT_DISABLE_DMABUF_RENDERER",
     "WEBKIT_DMABUF_RENDERER_FORCE_SHM",
     "WEBKIT_USE_SKIA_FOR_COMPOSITION",
@@ -51,7 +51,7 @@ const ENV_KEYS: &[&str] = &[
     "WEBKIT_SKIA_ENABLE_CPU_RENDERING",
     "__NV_DISABLE_EXPLICIT_SYNC",
     "GDK_BACKEND",
-    "LIMUSIC_GDK_BACKEND",
+    "EQUINOX_GDK_BACKEND",
     "LIMUSIC_WEB_RECOVERY",
     "APPIMAGE",
 ];
@@ -64,7 +64,7 @@ const ENV_KEYS: &[&str] = &[
 /// AppImage run from /opt or a mounted volume. What the path is actually consulted for (is this an
 /// AppImage install) is already on the first line of the header via `install_kind`.
 const SECRET_ENV_KEYS: &[&str] =
-    &["LIMUSIC_PROXY", "LIMUSIC_COOKIE", "LIMUSIC_VISITOR_DATA", "APPIMAGE"];
+    &["EQUINOX_PROXY", "LIMUSIC_COOKIE", "LIMUSIC_VISITOR_DATA", "APPIMAGE"];
 
 /// Environment header + redacted log tail, capped at [`MAX_CHARS`].
 pub fn report(app: &AppHandle, db: &Db) -> String {
@@ -414,12 +414,12 @@ mod tests {
         let dir = std::env::temp_dir().join("limusic-diag-prev-test");
         std::fs::create_dir_all(&dir).unwrap();
         let line = "x".repeat(99) + "\n";
-        std::fs::write(dir.join("limusic.log.1"), line.repeat(1000)).unwrap();
-        std::fs::write(dir.join("limusic.log"), line.repeat(1000)).unwrap();
+        std::fs::write(dir.join("equinox.log.1"), line.repeat(1000)).unwrap();
+        std::fs::write(dir.join("equinox.log"), line.repeat(1000)).unwrap();
 
         let young = log_text(&dir, 60_000, Some(Duration::from_secs(60)));
-        let (prev, this) = young.split_once("=== this run (limusic.log) ===").unwrap();
-        assert!(prev.starts_with("=== previous run (limusic.log.1) ===\n"), "{prev}");
+        let (prev, this) = young.split_once("=== this run (equinox.log) ===").unwrap();
+        assert!(prev.starts_with("=== previous run (equinox.log.1) ===\n"), "{prev}");
         assert!(prev.len() <= PREVIOUS_RUN_CHARS + 64, "{}", prev.len());
         assert!(this.len() > 30_000, "{}", this.len());
 

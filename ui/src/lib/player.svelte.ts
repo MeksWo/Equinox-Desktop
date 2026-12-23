@@ -782,7 +782,7 @@ export async function unblockArtist(entry: api.BlockedArtist) {
 // `UI_SETTINGS` allowlist entry would buy nothing. Loaded at module scope (guarded like the layout's
 // `initTheme`) so the sidebar and home grid render sorted on the very first paint.
 // ponytail: move to db.rs if it ever needs to be account-scoped or readable outside the webview.
-const PERSONAL_KEY = 'limusic:personal';
+const PERSONAL_KEY = 'equinox:personal';
 
 export const personal = $state<Personal>(pl.empty());
 
@@ -1622,7 +1622,7 @@ export const ui = $state({
 	settingsFocus: null as 'lyrics' | 'limusic' | 'scrobbling' | 'devices' | 'karaoke' | null, // a section to open settings on, once
 	scrobbleTrack: null as SongItem | null, // "Edit scrobble" from a track menu: the track to edit
 	ltOpen: false, // the Listen Together modal
-	ltPendingInvite: null as string | null, // pre-filled invite from a `limusic://listen/...` deep link
+	ltPendingInvite: null as string | null, // pre-filled invite from an `equinox://listen/...` deep link
 	linkOpen: false, // the "open a pasted link" modal
 	paletteOpen: false, // the Ctrl+K search palette
 	theaterOpen: false, // fullscreen theater view (artwork + lyrics and/or queue)
@@ -1648,8 +1648,7 @@ export const ui = $state({
 let chain: Promise<unknown> = Promise.resolve();
 
 /**
- * Hold crossfade off while a lyrics page needs a song's last seconds (#694): the lyric editor for
- * as long as it is open, /review while its song plays. Returns the release. Counted, because one
+ * Hold crossfade off while a lyrics page needs a song's last seconds. Returns the release.
  * page's release and the next one's hold can come in either order.
  */
 export const holdCrossfade = holdCounter((on) => {

@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MPV_DEV_URL: https://github.com/SimoHypers/limusic/releases/download/deps/libmpv-2-x86_64-20260610-git-304426c.7z
+  MPV_DEV_URL: https://github.com/MeksWo/Equinox-Desktop/releases/download/deps/libmpv-2-x86_64-20260610-git-304426c.7z
   MPV_DEV_SHA256: af708edcdf6ed12ac7b2bb31b4cbeba0bf7d4eef345a715ef5de782c0ddd6671
   MPV_DIR: ${{ github.workspace }}\.libmpv
 
@@ -27,7 +27,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Bake player-cipher registry snapshot
         shell: bash
@@ -46,11 +46,11 @@ jobs:
           done
           echo "::warning::no player-cipher registry reachable; shipping fallback table"
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -77,7 +77,7 @@ jobs:
           fi
           echo "RUSTFLAGS=$FLAGS" >> "$GITHUB_ENV"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: . -> target
 

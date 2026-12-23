@@ -1368,7 +1368,7 @@ fn pitch_filter() -> &'static str {
 
 /// The env var that turns mpv's own log on, and the level it is given. mpv's names, so: `no`,
 /// `fatal`, `error`, `warn`, `info`, `v`, `debug`, `trace`.
-const MPV_LOG_ENV: &str = "LIMUSIC_MPV_LOG";
+const MPV_LOG_ENV: &str = "EQUINOX_MPV_LOG";
 
 /// Ask mpv for its own log messages, which arrive as [`Event::LogMessage`] and are forwarded into
 /// `tracing` by [`event_loop`].

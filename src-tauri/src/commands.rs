@@ -425,7 +425,7 @@ pub async fn forget_video_stream(state: St<'_>, video_id: String) -> Result<(), 
 
 /// Who draws the window frame, as the SPA needs to know it (issue #65). Read-only, derived: the
 /// stored `system_titlebar` preference on Linux/Windows, and always `overlay` on macOS, where the
-/// traffic lights come from `tauri.macos.conf.json`'s `titleBarStyle: Overlay` and there is no
+/// traffic lights come from native macOS overlay styling and there is no
 /// preference to make. Anything but `off` means the app hides its own window buttons, drops its
 /// corner rounding and leaves resizing to the compositor.
 fn native_chrome(db: &crate::db::Db) -> &'static str {
@@ -3159,204 +3159,6 @@ pub fn lyrics_romanize(mut lyrics: crate::lyrics::Lyrics) -> crate::lyrics::Lyri
     lyrics
 }
 
-/// What Limusic Lyrics offers: `anonymous` gates contributing, `providers` are the identities that
-/// can be linked.
-#[tauri::command]
-pub async fn limusic_providers() -> crate::limusic::Providers {
-    crate::limusic::providers().await
-}
-
-/// The stored session: `{signed_in, handle, anonymous}`. Doesn't ask the service.
-#[tauri::command]
-pub fn limusic_status(state: St<'_>) -> serde_json::Value {
-    crate::limusic::status(state.inner())
-}
-
-/// Opens the browser for `provider` and returns the code to compare with its confirm page. The
-/// outcome arrives as the `limusic-account` event.
-#[tauri::command]
-pub async fn limusic_sign_in(state: St<'_>, provider: String) -> Result<String, String> {
-    crate::limusic::sign_in(state.inner().clone(), provider).await
-}
-
-#[tauri::command]
-pub fn limusic_cancel() {
-    crate::limusic::cancel();
-}
-
-#[tauri::command]
-pub fn limusic_sign_out(state: St<'_>) {
-    crate::limusic::sign_out(state.inner());
-}
-
-/// The signed-in account, fresh from the service. `None` when signed out.
-#[tauri::command]
-pub async fn limusic_me(state: St<'_>) -> Result<Option<crate::limusic::Account>, String> {
-    crate::limusic::me(state.inner()).await
-}
-
-/// Rejects with the service's code: `taken`, `invalid`, `rate_limited`, `unauthorized`, ...
-#[tauri::command]
-pub async fn limusic_rename(
-    state: St<'_>,
-    handle: String,
-) -> Result<crate::limusic::Account, String> {
-    crate::limusic::rename(state.inner(), handle).await
-}
-
-/// The song's live revision on the service now (`None`: no live lyric), for keeping a draft on top
-/// of a newer version.
-#[tauri::command]
-pub async fn limusic_live_revision(state: St<'_>, video_id: String) -> Result<Option<i64>, String> {
-    crate::limusic::live_revision(&crate::lyrics::filed_id(&state, &video_id)).await
-}
-
-/// The votes on the lyric Limusic has live for the song, this account's own, and whether the lyric
-/// is its own work. `None` when there is no live lyric.
-#[tauri::command]
-pub async fn limusic_lyric_state(
-    state: St<'_>,
-    video_id: String,
-) -> Result<Option<crate::limusic::LyricState>, String> {
-    let video_id = crate::lyrics::filed_id(&state, &video_id);
-    crate::limusic::lyric_state(state.inner(), &video_id).await
-}
-
-/// Vote on the live lyric: 1, -1, or 0 to take it back. The first one makes an anonymous account.
-#[tauri::command]
-pub async fn limusic_vote(
-    state: St<'_>,
-    video_id: String,
-    value: i64,
-) -> Result<crate::limusic::Votes, String> {
-    let video_id = crate::lyrics::filed_id(&state, &video_id);
-    crate::limusic::vote(state.inner(), &video_id, value).await
-}
-
-/// Report the live lyric: `wrong_song`, `timing`, `text` or `abuse`, with an optional note.
-#[tauri::command]
-pub async fn limusic_report(
-    state: St<'_>,
-    video_id: String,
-    reason: String,
-    note: Option<String>,
-) -> Result<(), String> {
-    let video_id = crate::lyrics::filed_id(&state, &video_id);
-    crate::limusic::report(state.inner(), &video_id, &reason, note).await
-}
-
-/// A page of the review queue (reviewers only), oldest first.
-#[tauri::command]
-pub async fn limusic_review_queue(
-    state: St<'_>,
-    after: Option<i64>,
-) -> Result<crate::limusic::Queue, String> {
-    crate::limusic::review_queue(state.inner(), after).await
-}
-
-/// Mark the revision this reviewer has open (`None` lets go). `Some` is another reviewer who has it.
-#[tauri::command]
-pub async fn limusic_review_claim(
-    state: St<'_>,
-    revision: Option<i64>,
-) -> Result<Option<crate::limusic::Claim>, String> {
-    crate::limusic::review_claim(state.inner(), revision).await
-}
-
-/// One revision with its lines, for a reviewer or its author (the editor reopens a rejected one).
-#[tauri::command]
-pub async fn limusic_review_revision(
-    state: St<'_>,
-    revision: i64,
-) -> Result<crate::limusic::Revision, String> {
-    crate::limusic::review_revision(state.inner(), revision).await
-}
-
-/// The song's live community lyric, for comparing an edit with what it replaces. Asks the
-/// service only, never a lyrics provider.
-#[tauri::command]
-pub async fn limusic_live_lyrics(video_id: String) -> Option<crate::lyrics::Lyrics> {
-    crate::limusic::live_lyrics(&video_id).await
-}
-
-/// `verdict` is `approve` or `reject`. Resolves with the service's status for the revision.
-/// `lines` with an approval is the reviewer's fix (Fix before approving), and `singers` its names.
-#[tauri::command]
-pub async fn limusic_review(
-    state: St<'_>,
-    revision: i64,
-    video_id: String,
-    verdict: String,
-    reason: Option<String>,
-    lines: Option<Vec<crate::lyrics::LyricLine>>,
-    singers: Option<std::collections::BTreeMap<String, String>>,
-) -> Result<String, String> {
-    let s = state.inner();
-    crate::limusic::review_verdict(s, revision, &video_id, &verdict, reason, lines, singers).await
-}
-
-/// Why a reviewer rejected my latest version of the song, for the editor. `None` when there is
-/// nothing to say.
-#[tauri::command]
-pub async fn limusic_my_rejection(
-    state: St<'_>,
-    video_id: String,
-) -> Result<Option<crate::limusic::Rejection>, String> {
-    let video_id = crate::lyrics::filed_id(&state, &video_id);
-    Ok(crate::limusic::my_rejection(state.inner(), &video_id).await)
-}
-
-/// Reviewers' notes on my lyrics, newest first.
-#[tauri::command]
-pub async fn limusic_notes(state: St<'_>) -> Result<Vec<crate::limusic::Note>, String> {
-    crate::limusic::notes(state.inner()).await
-}
-
-/// The notes up to `last` are read.
-#[tauri::command]
-pub async fn limusic_notes_seen(state: St<'_>, last: i64) -> Result<(), String> {
-    crate::limusic::notes_seen(state.inner(), last).await
-}
-
-/// The lyrics team (admins and leads): staff and contributors, or the handles holding `q`.
-#[tauri::command]
-pub async fn limusic_admin_accounts(
-    state: St<'_>,
-    q: String,
-) -> Result<Vec<crate::limusic::Member>, String> {
-    crate::limusic::admin_accounts(state.inner(), &q).await
-}
-
-/// Set a role, ban or unban (admins; a lead only moves people between user and reviewer).
-#[tauri::command]
-pub async fn limusic_admin_update(
-    state: St<'_>,
-    handle: String,
-    role: Option<String>,
-    banned: Option<bool>,
-) -> Result<crate::limusic::Member, String> {
-    crate::limusic::admin_update(state.inner(), &handle, role, banned).await
-}
-
-/// Put an earlier revision back, or `null` for no lyric. Resolves with the live revision.
-#[tauri::command]
-pub async fn limusic_revert(
-    state: St<'_>,
-    video_id: String,
-    to_revision: Option<i64>,
-    reason: Option<String>,
-) -> Result<Option<i64>, String> {
-    crate::limusic::revert(state.inner(), &video_id, to_revision, reason).await
-}
-
-#[tauri::command]
-pub async fn limusic_submit(
-    state: St<'_>,
-    submission: crate::limusic::Submission,
-) -> Result<crate::limusic::Submitted, String> {
-    Ok(crate::limusic::submit(state.inner(), submission).await)
-}
-
 /// A pasted or imported lyric file (TTML, eLRC, LRC, the JSON shapes) as lines. Empty for plain
 /// text, which the editor splits into lines itself.
 #[tauri::command]
@@ -3498,61 +3300,10 @@ pub async fn release_notes() -> Result<Vec<ReleaseNote>, String> {
     Ok(CACHE.get_or_init(|| notes).clone())
 }
 
-/// Whether this build can install an update itself, or only point the user at the download.
-///
-/// Tauri's Linux updater knows one trick: rewrite an AppImage in place. It takes the path from
-/// `Env::appimage` and, when that is unset, falls back to `current_exe()` and writes the downloaded
-/// AppImage bytes over whatever it finds there. On the `.rpm` and on distro packages (the AUR's
-/// `limusic-bin`) that is a package-manager-owned `/usr/bin/limusic-app`: it fails on permissions
-/// rather than doing damage, but offering the button at all is a lie. Those users update through
-/// their package manager, so the UI shows them a download link instead.
-///
-/// Reads the same `Env::appimage` the updater plugin decides on, so the two cannot disagree.
+/// Rolling alpha builds do not use the in-app updater plugin.
 #[tauri::command]
-pub fn can_self_update(app: tauri::AppHandle) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        use tauri::Manager;
-        app.env().appimage.is_some()
-    }
-    // Windows runs the NSIS installer and macOS swaps the .app bundle; both work however the app
-    // was installed.
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = app;
-        true
-    }
-}
-
-/// The beta channel's manifest. `beta` is a permanent prerelease holding nothing but this file, and
-/// the release workflows move it to the newest release candidate, or to the newest release once that
-/// is ahead, so the URL never changes.
-const BETA_MANIFEST: &str =
-    "https://github.com/MeksWo/Equinox-Desktop/releases/download/alpha/latest.json";
-
-/// What the updater plugin's own `check` command returns, so the UI can wrap it in the plugin's
-/// `Update` class and install it the usual way.
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BetaUpdate {
-    rid: tauri::ResourceId,
-    current_version: String,
-    version: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    body: Option<String>,
-    raw_json: serde_json::Value,
-}
-
-/// The updater plugin's `check()`, pointed at the beta manifest. The plugin takes its endpoint from
-/// tauri.conf.json and its JS `check` has no way to pass another, so this mirrors its `check`
-/// command (tauri-plugin-updater 2.10.1, `commands.rs`) with the endpoint swapped. The `Update` goes
-/// into the same resource table, which is what lets the plugin's `downloadAndInstall` find it.
-///
-/// Any different version counts, same as `allowDowngrades` on stable: the pointer only moves forward
-/// by itself, so a lower version there is a beta rollback somebody made on purpose.
-#[tauri::command]
-pub async fn check_beta_update(_webview: tauri::Webview) -> Result<Option<BetaUpdate>, String> {
-    Ok(None)
+pub fn can_self_update(_app: tauri::AppHandle) -> bool {
+    false
 }
 
 /// Open a link from the UI in the real browser. An `<a href>` inside the webview would navigate
@@ -4045,28 +3796,13 @@ pub async fn karaoke_set_cache_limit_mb(
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn get_matugen_theme(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    crate::matugen::read(&app)
-}
-
-#[tauri::command]
-pub fn start_matugen_watcher(app: tauri::AppHandle) -> Result<(), String> {
-    crate::matugen::start(app)
-}
-
-#[tauri::command]
-pub fn stop_matugen_watcher() {
-    crate::matugen::stop();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn storage_tally_sorts_the_data_dir() {
-        let dir = std::env::temp_dir().join(format!("limusic-storage-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("equinox-storage-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let put = |rel: &str, n: usize| {
             let p = dir.join(rel);

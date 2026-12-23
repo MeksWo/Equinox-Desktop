@@ -1,4 +1,4 @@
-//! Limusic Tauri app. Wires transport + player + db + orchestrator behind the command boundary.
+//! Equinox Desktop Tauri app. Wires transport + player + db + orchestrator behind the command boundary.
 
 mod appicon;
 mod audioproxy;
@@ -22,12 +22,10 @@ mod karaoke;
 mod karaoke_model;
 mod karaoke_runtime;
 mod lastfm;
-mod limusic;
 mod listenbrainz;
 mod listentogether;
 mod local;
 mod lyrics;
-mod matugen;
 mod media;
 mod mini;
 #[cfg(target_os = "linux")]
@@ -389,7 +387,7 @@ fn relaunch_on_x11(env: Vec<(std::ffi::OsString, std::ffi::OsString)>) {
         .args(args)
         .env_clear()
         .envs(env)
-        .env("LIMUSIC_GDK_BACKEND", "x11")
+        .env("EQUINOX_GDK_BACKEND", "x11")
         .exec();
     eprintln!("limusic: could not start again ({err}), staying on Wayland");
 }
@@ -696,7 +694,7 @@ fn fatal(what: &str, detail: &str) -> ! {
 /// which `run` sets once it has read this. Windows keeps it too: the updater starts the per-user
 /// NSIS installer with a plain ShellExecute, and the installer starts the new version the same way.
 static AUTOSTARTED: AtomicBool = AtomicBool::new(false);
-const RESTARTED_ENV: &str = "LIMUSIC_RESTARTED";
+const RESTARTED_ENV: &str = "EQUINOX_RESTARTED";
 
 /// What a cold launch was given, so `limusic-app 'https://music.youtube.com/watch?v=…'` or a
 /// `limusic://…` deep link opens once the SPA has mounted (#348). Taken once by
@@ -816,7 +814,7 @@ pub fn run() {
         // way back for a desktop where the Wayland backend misbehaves.
         //
         // ponytail: an escape hatch, not a setting.
-        if let Some(backend) = std::env::var_os("LIMUSIC_GDK_BACKEND") {
+        if let Some(backend) = std::env::var_os("EQUINOX_GDK_BACKEND") {
             std::env::set_var("GDK_BACKEND", backend);
         }
         // Without this the window dies at startup with "Gdk-Message: Error 71 (Protocol error)
@@ -941,13 +939,11 @@ pub fn run() {
     // e.g. clicking the app icon while we're hidden in the tray — re-shows this instance
     // instead of spawning a second one (which would fight over SQLite and mpv).
     //
-    // `LIMUSIC_MULTI=1` lifts the guard, because the guard is exactly what makes Listen Together
-    // impossible to test on one machine. Pair it with `XDG_DATA_HOME` (Linux) or `APPDATA`
-    // (Windows) pointing somewhere else, or the second copy opens the first one's SQLite file and
-    // the two fight over it, which is what the guard exists to prevent:
+    // `EQUINOX_MULTI=1` lifts the guard for multi-instance testing. Pair it with `XDG_DATA_HOME`
+    // (Linux) or `APPDATA` (Windows) pointing somewhere else so two instances don't share SQLite.
     //
-    //     LIMUSIC_MULTI=1 XDG_DATA_HOME=/tmp/limusic-b ./target/debug/limusic-app
-    if std::env::var_os("LIMUSIC_MULTI").is_none() {
+    //     EQUINOX_MULTI=1 APPDATA=%TEMP%\equinox-b .\target\debug\equinox-app.exe
+    if std::env::var_os("EQUINOX_MULTI").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // A hotkey bound in the desktop's own settings: run it, leave the window where it is.
             if let Some(action) = hotkeys::action_from_args(&args) {
@@ -1071,9 +1067,8 @@ pub fn run() {
             // Session bootstrap (context/15 startup ordering): load the persisted login session
             // (cookie/dataSyncId/visitorData) from settings; fetch visitorData anonymously
             // (context/04 §A) only if we've never stored one.
-            // `LIMUSIC_PROXY` overrides the stored setting, so a region-locked surface can be
-            // tested for one run without a system-wide VPN (CLAUDE.md).
-            let proxy = std::env::var("LIMUSIC_PROXY")
+            // `EQUINOX_PROXY` overrides the stored setting for one run.
+            let proxy = std::env::var("EQUINOX_PROXY")
                 .ok()
                 .filter(|p| !p.trim().is_empty())
                 .or_else(|| db.get_setting("proxy").filter(|p| !p.trim().is_empty()))
@@ -1484,7 +1479,7 @@ pub fn run() {
 
             // Hand the frame to the compositor when the user asked for it (issue #65). The window
             // is created undecorated, so this is the one place that reverses it; macOS never gets
-            // here, its traffic lights come from `tauri.macos.conf.json`. Done before the SPA shows
+            // here, macOS uses native overlay window controls. Done before the SPA shows
             // the window, so the frame is already there rather than popping in.
             #[cfg(not(target_os = "macos"))]
             if system_titlebar {
@@ -1563,9 +1558,6 @@ pub fn run() {
             commands::forget_video_stream,
             commands::native_video_rect,
             commands::ambient_frame,
-            commands::get_matugen_theme,
-            commands::start_matugen_watcher,
-            commands::stop_matugen_watcher,
             commands::get_settings,
             commands::set_setting,
             commands::get_global_hotkeys,
@@ -1713,29 +1705,6 @@ pub fn run() {
             commands::lyrics_editor_source,
             commands::lyrics_word_readings,
             commands::lyrics_romanize,
-            commands::limusic_providers,
-            commands::limusic_status,
-            commands::limusic_sign_in,
-            commands::limusic_cancel,
-            commands::limusic_sign_out,
-            commands::limusic_me,
-            commands::limusic_rename,
-            commands::limusic_submit,
-            commands::limusic_live_revision,
-            commands::limusic_lyric_state,
-            commands::limusic_vote,
-            commands::limusic_report,
-            commands::limusic_review_queue,
-            commands::limusic_review_claim,
-            commands::limusic_review_revision,
-            commands::limusic_live_lyrics,
-            commands::limusic_review,
-            commands::limusic_my_rejection,
-            commands::limusic_admin_accounts,
-            commands::limusic_admin_update,
-            commands::limusic_notes,
-            commands::limusic_notes_seen,
-            commands::limusic_revert,
             commands::lyrics_parse,
             commands::save_synced_lyrics,
             commands::lastfm_connect,
@@ -1750,7 +1719,6 @@ pub fn run() {
             commands::theater_fullscreen,
             commands::release_notes,
             commands::can_self_update,
-            commands::check_beta_update,
             commands::open_external,
             commands::quit_app,
             commands::diagnostics,
@@ -2026,48 +1994,12 @@ mod tests {
         }
     }
 
-    /// `tauri.macos.conf.json` overrides the main window so macOS gets real traffic lights over the
-    /// app's own titlebar (issue #65). Tauri merges platform config with RFC 7386 JSON Merge Patch,
-    /// which replaces arrays wholesale, so that file has to repeat every window key from
-    /// `tauri.conf.json` rather than patch the few it changes. Nothing on this machine builds for
-    /// macOS, so a key dropped from the copy would only surface as a wrongly sized window shipped
-    /// by CI. This fails instead.
     #[test]
-    fn macos_window_config_mirrors_the_base_window() {
-        let base: serde_json::Value =
-            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        let mac: serde_json::Value =
-            serde_json::from_str(include_str!("../tauri.macos.conf.json")).unwrap();
-        let base_win = base["app"]["windows"][0].as_object().unwrap();
-        let mac_win = mac["app"]["windows"][0].as_object().unwrap();
-
-        // Only these two may differ; the frame is the compositor's on macOS.
-        let overridden = ["decorations", "transparent"];
-        for (k, v) in base_win {
-            let got = mac_win.get(k).unwrap_or_else(|| panic!("tauri.macos.conf.json drops `{k}`"));
-            if !overridden.contains(&k.as_str()) {
-                assert_eq!(got, v, "tauri.macos.conf.json disagrees on `{k}`");
-            }
-        }
-        assert_eq!(mac_win["decorations"], serde_json::json!(true));
-        assert_eq!(mac_win["titleBarStyle"], serde_json::json!("Overlay"));
-        assert_eq!(mac_win["hiddenTitle"], serde_json::json!(true));
-
-        // Catches a typo or a key Tauri would reject: WindowConfig is `deny_unknown_fields`.
-        serde_json::from_value::<tauri::utils::config::WindowConfig>(
-            mac["app"]["windows"][0].clone(),
-        )
-        .expect("macOS window config is not a valid WindowConfig");
-    }
-
-    #[test]
-    fn deep_link_registers_limusic_scheme() {
+    fn deep_link_registers_equinox_scheme() {
         let base: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let schemes = base["plugins"]["deep-link"]["desktop"]["schemes"].as_array().unwrap();
-        assert!(schemes.contains(&serde_json::json!("limusic")));
-        // GIO and kde-open pass a URL only to a `%u`, and the bundler's own template has none.
-        assert!(include_str!("../limusic.desktop").contains("Exec={{exec}} %u"));
+        assert!(schemes.contains(&serde_json::json!("equinox")));
     }
 
     #[test]

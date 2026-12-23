@@ -4,18 +4,13 @@
 	import {
 		KeyboardIcon,
 		Cancel01Icon,
-		Copy01Icon,
-		PlayCircleIcon,
-		VolumeHighIcon,
 		ComputerIcon
 	} from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
 	import * as Select from '$lib/components/ui/select';
 	import * as api from '$lib/api';
-	import { library, loadLibrary, savedIn, toast } from '$lib/player.svelte';
-	import { copyText } from '$lib/clipboard';
-	import { desktopBinding } from '$lib/desktop-hotkey';
+	import { library, loadLibrary, savedIn } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import {
 		hotkeys,
@@ -106,15 +101,6 @@
 					<div class="text-xs text-muted-foreground leading-relaxed">
 						{t('settings.hotkeys.description')}
 					</div>
-					{#if hotkeys.wayland}
-						<div class="text-xs text-muted-foreground leading-relaxed">
-							{t(
-								hotkeys.wayland.hyprland
-									? 'settings.hotkeys.hyprland_hint'
-									: 'settings.hotkeys.wayland_hint'
-							)}
-						</div>
-					{/if}
 				</div>
 				<div class="shrink-0">
 					<Switch
@@ -307,25 +293,6 @@
 						>
 							{t('settings.hotkeys.rebind')}
 						</Button>
-
-						{#if hotkeys.wayland}
-							{@const desktop = hotkeys.wayland}
-							<button
-								type="button"
-								class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-								title={t('settings.hotkeys.copy_command')}
-								aria-label={t('settings.hotkeys.copy_command')}
-								onclick={() =>
-									copyText(
-										desktopBinding(desktop.program, desktop.hyprland, action.id, combo)
-									).then(
-										() => toast.success(t('settings.hotkeys.copied')),
-										(e) => toast.error(String(e))
-									)}
-							>
-								<HugeiconsIcon icon={Copy01Icon} class="h-3.5 w-3.5" />
-							</button>
-						{/if}
 
 						{#if combo}
 							<button
