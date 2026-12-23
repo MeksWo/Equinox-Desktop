@@ -483,10 +483,11 @@ impl LtSession {
                 inner.connecting = false;
                 inner.status_connected = false;
                 inner.requesting = false;
-                inner.error = Some(
-                    "No sync server configured. Enter your own WebSocket relay URL first.".into(),
-                );
                 drop(inner);
+                self.emit_notice(
+                    "No sync server configured. Enter your own WebSocket relay URL first.",
+                )
+                .await;
                 self.emit_state().await;
                 return;
             }
